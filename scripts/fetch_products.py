@@ -35,6 +35,7 @@ MIN_PRODUCTS = 20_000        # fewer than this means something went wrong
 # Fields the site uses, mapped from the API's names to ours.
 FIELDS = {
     "productNumber": "nr",
+    "productId": "id",  # internal id, needed for per-store stock lookups
     "productNameBold": "bold",
     "productNameThin": "thin",
     "categoryLevel1": "cat1",
