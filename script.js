@@ -1,5 +1,15 @@
 const DATA_FILE_PATH = 'data/products.json';
 const STORES_PATH = 'data/stores/';
+
+// Country names as Systembolaget spells them. Keep in sync with the EU list in
+// ../systembolaget_xpanded. "EU" is a real value (products blended from
+// several EU countries); vague ones like "Okänt ursprung" count as non-EU.
+const EU_COUNTRIES = new Set([
+    'Belgien', 'Bulgarien', 'Cypern', 'Danmark', 'Estland', 'Finland', 'Frankrike',
+    'Grekland', 'Irland', 'Italien', 'Kroatien', 'Lettland', 'Litauen', 'Luxemburg',
+    'Malta', 'Nederländerna', 'Polen', 'Portugal', 'Rumänien', 'Slovakien', 'Slovenien',
+    'Spanien', 'Sverige', 'Tjeckien', 'Tyskland', 'Ungern', 'Österrike', 'EU',
+]);
 const SEARCH_DELAY_MS = 300;
 const ROWS_PER_PAGE = 200; // rendering all ~28k rows takes seconds
 
@@ -14,6 +24,8 @@ const DEFAULTS = {
     maxVol: '',
     minAbv: '',
     hideOrder: false,
+    hideUs: false,
+    euOnly: false,
     hideOos: true,
     deposit: true,
     dropsOnly: false,
@@ -22,7 +34,7 @@ const DEFAULTS = {
 };
 const URL_KEYS = {
     q: 'q', cat: 'kategori', store: 'butik', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
-    hideOrder: 'dolj-ordervaror', hideOos: 'dolj-slutsalda', deposit: 'pant', dropsOnly: 'sankta',
+    hideOrder: 'dolj-ordervaror', hideUs: 'dolj-usa', euOnly: 'bara-eu', hideOos: 'dolj-slutsalda', deposit: 'pant', dropsOnly: 'sankta',
     sort: 'sortera', dir: 'ordning',
 };
 // The direction a column sorts in when you first click it.
@@ -74,7 +86,7 @@ function writeStateToUrl() {
 
 const CONTROLS = {
     q: 'search', cat: 'category', store: 'store', maxPrice: 'max-price', maxVol: 'max-volume', minAbv: 'min-abv',
-    hideOrder: 'hide-order', hideOos: 'hide-out-of-stock', deposit: 'with-deposit',
+    hideOrder: 'hide-order', hideUs: 'hide-us', euOnly: 'eu-only', hideOos: 'hide-out-of-stock', deposit: 'with-deposit',
     dropsOnly: 'drops-only',
 };
 
@@ -117,6 +129,8 @@ function filteredProducts() {
         (maxVol === null || p.vol <= maxVol) &&
         (minAbv === null || p.abv >= minAbv) &&
         (!state.hideOrder || p.assortment !== 'BS') &&
+        (!state.hideUs || p.country !== 'USA') &&
+        (!state.euOnly || EU_COUNTRIES.has(p.country)) &&
         (!state.hideOos || !p.outOfStock) &&
         (!state.dropsOnly || p.drop)
     );
@@ -190,7 +204,7 @@ function appendRows() {
 
         const category = row.insertCell();
         category.className = 'category';
-        category.textContent = p.category;
+        category.textContent = [p.category, p.country].filter(Boolean).join(' · ');
 
         // data-label is shown as a caption in the phone layout, where the
         // table header is hidden.

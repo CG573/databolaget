@@ -68,6 +68,8 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
 - [x] Show APK 0 as `0.00`, not `-`.
 - [x] Clickable column headers for sorting.
 - [x] Keep filter and sort state in the URL query string.
+- [x] "Dölj USA" and "Bara EU" filters, same EU list as Systembolaget: Xpanded
+      ("EU" counts as EU; "Okänt ursprung" and similar don't). Country shown next to category.
 
 ## 4. Polish
 
