@@ -99,9 +99,9 @@ systembolaget.se, with every feature toggleable from the extension popup.
         the `country` field ("Spanien", "Frankrike", ...).
   - [ ] Share the APK formula (with/without deposit) with Databolaget.
 
-## Cleanup (once step 2 is live)
+## Cleanup (done 2026-12-01)
 
-- [ ] Delete `scripts/systembolaget_apk_wrapper.py`, `scripts/fetch_products_with_apk.py`
+- [x] Delete `scripts/systembolaget_apk_wrapper.py`, `scripts/fetch_products_with_apk.py`
       and the old `data/products_with_apk.json`.
 - [x] Remove `scripts/__pycache__/` from git and add a `.gitignore`.
-- [ ] Remove the empty `requirements.txt`, or fill it in if dependencies appear.
+- [x] Remove the empty `requirements.txt`, or fill it in if dependencies appear.
