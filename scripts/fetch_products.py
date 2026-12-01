@@ -40,6 +40,8 @@ FIELDS = {
     "productNameThin": "thin",
     "categoryLevel1": "cat1",
     "categoryLevel2": "cat2",
+    "categoryLevel3": "cat3",
+    "packagingLevel1": "pack",
     "country": "country",
     "volume": "vol",
     "alcoholPercentage": "abv",
