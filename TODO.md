@@ -52,7 +52,7 @@
       annoying, deploy code-only pushes with the last good data instead.
 - [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
 
-## 3. Frontend (done 2026-12-01, not deployed yet)
+## 3. Frontend (done 2026-12-01)
 
 Out-of-stock products are hidden by default; order items are shown with a badge.
 
@@ -70,7 +70,9 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
 
 ## 4. Polish
 
-- [ ] Restyle as a mix of systembolaget.se and Datasektionen at LTU (no logos or copied assets).
+- [x] Restyle as a mix of systembolaget.se and Datasektionen at LTU: their colours and
+      layout, free look-alike fonts, no logos or copied assets, and a footer saying it's
+      not affiliated with either.
 
 - [x] Card layout for phones (under 700 px), with the column headers as sort buttons.
 - [x] Price history (`price_history.json` on the `data` branch, changes only) and a

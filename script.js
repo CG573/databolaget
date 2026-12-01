@@ -37,6 +37,11 @@ const collator = new Intl.Collator('sv', { sensitivity: 'base' });
 const fmtNumber = (n, decimals = 0) => n.toLocaleString('sv-SE', {
     minimumFractionDigits: decimals, maximumFractionDigits: decimals,
 });
+// Prices the way Systembolaget writes them: 1 249:00, 25:70.
+const fmtPrice = n => {
+    const [kr, ore] = n.toFixed(2).split('.');
+    return `${Number(kr).toLocaleString('sv-SE')}:${ore}`;
+};
 
 // ---- State <-> URL and controls ---------------------------------------------
 
@@ -146,7 +151,7 @@ function renderSortIndicators() {
         th.setAttribute('aria-sort', active ? (state.dir === 'asc' ? 'ascending' : 'descending') : 'none');
     }
     document.querySelector('th[data-sort="price"]').textContent =
-        state.deposit ? 'Pris inkl. pant' : 'Pris';
+        state.deposit ? 'Pris inkl. pant (kr)' : 'Pris (kr)';
 }
 
 function renderTable(products) {
@@ -187,7 +192,7 @@ function appendRows() {
         const cells = [
             ['Volym', p.vol != null ? `${fmtNumber(p.vol)} ml` : '-'],
             ['Alkohol', p.abv != null ? `${fmtNumber(p.abv, 1)} %` : '-'],
-            ['Pris', price(p) != null ? `${fmtNumber(price(p), 2)} kr` : '-'],
+            ['Pris', price(p) != null ? fmtPrice(price(p)) : '-'],
             ['APK', apk(p) != null ? fmtNumber(apk(p), 2) : '-'],
         ];
         for (const [label, text] of cells) {
@@ -197,16 +202,18 @@ function appendRows() {
             cell.textContent = text;
         }
         row.cells[row.cells.length - 1].classList.add('apk');
+        row.cells[row.cells.length - 2].classList.add('price');
         if (p.drop) {
             const was = document.createElement('s');
             was.className = 'was';
             was.title = `Sänkt ${p.drop.since}`;
-            was.textContent = `${fmtNumber(p.drop.was + (state.deposit ? p.deposit || 0 : 0), 2)} kr`;
+            was.textContent = fmtPrice(p.drop.was + (state.deposit ? p.deposit || 0 : 0));
             row.cells[row.cells.length - 2].prepend(was, ' ');
         }
 
         const link = document.createElement('a');
         link.href = `https://www.systembolaget.se/${p.nr}`;
+        link.className = 'visit';
         link.textContent = 'Visa';
         link.target = '_blank';
         link.rel = 'noopener';
