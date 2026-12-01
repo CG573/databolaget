@@ -1,67 +1,83 @@
-Example plain HTML site using GitLab Pages.
+# Databolaget
 
-Learn more about GitLab Pages at https://pages.gitlab.io and the official
-documentation https://docs.gitlab.com/ce/user/project/pages/.
+Find the most alcohol per krona at Systembolaget. I don't trust
+alkolist.github.io, so I made my own.
 
----
-
-<!-- START doctoc generated TOC please keep comment here to allow auto update -->
-<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
-**Table of Contents**  *generated with [DocToc](https://github.com/thlorenz/doctoc)*
-
-- [GitLab CI](#gitlab-ci)
-- [GitLab User or Group Pages](#gitlab-user-or-group-pages)
-- [Did you fork this project?](#did-you-fork-this-project)
-- [Troubleshooting](#troubleshooting)
-
-<!-- END doctoc generated TOC please keep comment here to allow auto update -->
-
-## What the fuck is this?
-I don't trust alkolist.github.io so I made my own.
-
-## GitLab CI
-
-This project's static Pages are built by [GitLab CI][ci], following the steps
-defined in [`.gitlab-ci.yml`](.gitlab-ci.yml):
+The site lists Systembolaget's whole assortment (about 28,000 products) and
+sorts it by **APK**: millilitres of pure alcohol per krona.
 
 ```
-image: busybox
-
-pages:
-  stage: deploy
-  script:
-  - echo 'Nothing to do...'
-  artifacts:
-    paths:
-    - public
-    expire_in: 1 day
-  rules:
-    - if: $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
+APK = volume (ml) × alcohol (%) / 100 / price (kr)
 ```
 
-The above example expects to put all your HTML files in the `public/` directory.
+By default the price includes the deposit (pant), since that's what you pay at
+the till. Untick "Pris inkl. pant" to compare without it.
 
-## GitLab User or Group Pages
+## How it works
 
-To use this project as your user/group website, you will need one additional
-step: just rename your project to `namespace.gitlab.io`, where `namespace` is
-your `username` or `groupname`. This can be done by navigating to your
-project's **Settings**.
+```
+GitHub Actions (nightly, 03:00 UTC)
+  ├─ test: python -m unittest
+  ├─ build: scripts/fetch_products.py  →  _site/data/products.json
+  │         + index.html, script.js, style.css
+  └─ deploy: GitHub Pages
+```
 
-Read more about [user/group Pages][userpages] and [project Pages][projpages].
+- **`scripts/fetch_products.py`** fetches every product from the API behind
+  systembolaget.se and writes a slim JSON file (about 7 MB, 1 MB gzipped). It
+  only uses the Python standard library.
+- **`index.html`, `script.js`, `style.css`** make up a static page with no build step
+  and no framework. It loads the JSON once and filters and sorts in the browser.
+- The data is never committed. Each run deploys a fresh copy, and if a fetch
+  fails nothing is deployed, so the site keeps the last good data.
 
-## Did you fork this project?
+### API quirks the fetcher works around
 
-If you forked this project for your own use, please go to your project's
-**Settings** and remove the forking relationship, which won't be necessary
-unless you want to contribute back to the upstream project.
+The search API (`api-extern.systembolaget.se/sb-api-ecommerce/v2/productsearch/search`)
+isn't public or documented. These quirks were found by testing:
 
-## Troubleshooting
+- **Results are capped at 9,990 per query** (333 pages of 30). The fetcher splits
+  the price range in half until every slice is under 9,000 products.
+- **Pages always hold 30 products**, whatever `size` you ask for.
+- **Price filters only take whole kronor.** A decimal bound, even `10.0`, is
+  silently ignored. Bounds are inclusive, so slices overlap on their edges and
+  are deduplicated.
+- **No sort order is stable.** Products that tie swap places between requests, so
+  one pass through a slice repeats some products and skips others. The fetcher
+  re-reads short slices in other orders (name ascending/descending, then price)
+  until it has them all.
+- **The key** is the `Ocp-Apim-Subscription-Key` that systembolaget.se itself
+  sends. It can change without warning; a run failing with HTTP 401 means it
+  has. Copy the new one from your browser's DevTools (Network tab, any
+  `api-extern` request) into the repository secret `SB_API_KEY`.
 
-1. CSS is missing! That means that you have wrongly set up the CSS URL in your
-   HTML files. Have a look at the [index.html] for an example.
+The fetcher refuses to write anything if the counts don't add up, or if it ends
+up with less than 99.9% of the products the API reports.
 
-[ci]: https://about.gitlab.com/gitlab-ci/
-[index.html]: https://gitlab.com/pages/plain-html/blob/master/public/index.html
-[userpages]: https://docs.gitlab.com/ce/user/project/pages/introduction.html#user-or-group-pages
-[projpages]: https://docs.gitlab.com/ce/user/project/pages/introduction.html#project-pages
+## Running it locally
+
+```sh
+# Fetch the data (about 12 minutes)
+SB_API_KEY=... python scripts/fetch_products.py
+
+# Just check that the key works
+SB_API_KEY=... python scripts/fetch_products.py --count-only
+
+# Serve the page
+python -m http.server 8000
+```
+
+Then open http://localhost:8000.
+
+## Tests
+
+```sh
+python -m unittest discover -s tests
+```
+
+The tests run the fetcher against a fake API that copies the real one's quirks:
+the result cap, whole-krona price bounds and unstable paging.
+
+## Plans
+
+See [TODO.md](TODO.md).
