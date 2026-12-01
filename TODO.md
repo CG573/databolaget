@@ -1,0 +1,96 @@
+# TODO
+
+## 1. Fetcher (in progress)
+
+- [x] Write `scripts/fetch_products.py`: plain stdlib Python calling the search
+      API directly, with no CLI dependency.
+- [x] Split the price range in half until each slice is under the ~10k result
+      cap, page through each slice and deduplicate by `productNumber`.
+- [x] Fail loudly when the price filter stops working, when one price has too
+      many products to split, or when fewer than 20k products come back.
+- [x] Slim output (`data/products.json`) with `generatedAt`, trimmed names,
+      `apk` and `apkDeposit`.
+- [x] Unit tests with a fake API that enforces the cap (`python -m unittest discover -s tests`).
+- [x] **Get a working API key** and run `SB_API_KEY=... python scripts/fetch_products.py --count-only` (27,830).
+- [ ] Confirm the API assumptions against a real response and fix the script where they're wrong:
+  - [x] endpoint `api-extern.systembolaget.se/sb-api-ecommerce/v2/productsearch/search`
+        (seen from the site on 2026-12-01; it was v1 when the old CLI was written)
+  - [x] `price.min` / `price.max` filter parameter names, `page` and `size=30`
+  - [x] `metadata.docCount`, `nextPage` and `totalPages` in the response
+  - [x] page size: the API silently caps every page at 30 (31 to 1000 all return 30)
+  - [x] price bounds must be whole kronor and are inclusive; a decimal bound is silently ignored
+  - [x] no stable sort: products with tied sort values swap between pages, so
+        one pass repeats some and skips others. Fixed with a second pass in the
+        opposite order (name ascending + descending, then price if still short).
+  - [ ] the real result cap (still assumed to be ~10k; slices stay under 9k)
+- [x] Speed up the run: pages within a pass are fetched concurrently
+      (`--workers`, default 4). 3.3x faster on a real 669-product slice, same products.
+- [x] Time a full run with 4 workers: 712 s (about 12 min). Big slices need 2-3 passes.
+- [x] Do a full run: 27,830 of 27,830 unique products, 7.2 MB, 712 s with 4 workers (2026-12-01).
+- [ ] Spot-check 10 products (price, volume, ABV) against the website.
+- [ ] Decide on product links. Building slugs was unreliable, so check whether
+      the API returns a URL, or find a stable link by product number.
+- [ ] Decide whether to keep out-of-stock and order-only (`BS`) products in the file or only filter them in the UI.
+
+## 2. Workflow and deploy
+
+- [x] Store the key as the repository secret `SB_API_KEY`. It's Systembolaget's
+      own site key and may change; a 401 in the run means copy the new one from DevTools.
+- [x] In the repo settings, set Pages > Source to "GitHub Actions".
+- [x] Rewrite `.github/workflows/update-products.yml`: run the tests, run the
+      fetcher, build the site and deploy with `actions/upload-pages-artifact` +
+      `actions/deploy-pages` instead of committing data. Runs nightly, on push
+      to master and by hand.
+- [x] Add `permissions: pages: write, id-token: write` (deploy job only).
+- [x] A failed fetch fails the job and nothing is deployed, so the live site keeps yesterday's data.
+- [x] Run tests on pull requests (tests only, no fetch or deploy).
+- [ ] Don't push the workflow before step 3's data loading: it deploys
+      `data/products.json`, and the current page still reads `products_with_apk.json`.
+- [ ] A push to master also refetches (~10 min). Fine for now; if it gets
+      annoying, deploy code-only pushes with the last good data instead.
+- [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
+
+## 3. Frontend
+
+- [ ] Load `data/products.json` (new shape: `{generatedAt, count, products}`) and remove the GitHub API call for "Senast uppdaterad".
+- [ ] Remove the duplicate `fetchData()` call.
+- [ ] Render only the top ~200 rows, with a "visa fler" (show more) button, or use a virtualized list.
+- [ ] Precompute a lowercase search string for each product at load time.
+- [ ] Filters: category, max price, max volume, minimum ABV, "dölj ordervaror" (hide order items), "dölj slutsålda" (hide out of stock).
+- [ ] Fix "Inga ordervaror" to mean `assortment !== 'BS'`.
+- [ ] Toggle for APK with or without deposit (pant).
+- [ ] Show APK 0 as `0.00`, not `-`.
+- [ ] Clickable column headers for sorting.
+- [ ] Keep filter and sort state in the URL query string.
+
+## 4. Polish
+
+- [ ] Mobile-first card layout for small screens.
+- [ ] Price history (`price_history.csv`) and a "price dropped" badge.
+- [ ] Rewrite `README.md`; the GitLab Pages template is still there.
+
+## Future: sister project "Systembolaget: Xpanded" (Firefox extension)
+
+Start once Databolaget is working well. A separate repo, a WebExtension for
+systembolaget.se, with every feature toggleable from the extension popup.
+
+- [ ] Toggle: hide all products from the US.
+- [ ] Toggle: hide anything not from an EU country.
+- [ ] Toggle: replace "kr/l" with APK on product cards and product pages.
+- [ ] Sort and filter by APK natively on the site's own search pages.
+- [ ] Open questions:
+  - [ ] Hide products in the DOM, or rewrite the site's
+        `productsearch/search` responses? Rewriting gives correct pages and
+        counts, and is probably the only way to get native APK sorting.
+  - [ ] The site loads pages dynamically, so watch for changes
+        (`MutationObserver`) instead of running once on page load.
+  - [ ] Keep the EU country list in one place, matching the Swedish names in
+        the `country` field ("Spanien", "Frankrike", ...).
+  - [ ] Share the APK formula (with/without deposit) with Databolaget.
+
+## Cleanup (once step 2 is live)
+
+- [ ] Delete `scripts/systembolaget_apk_wrapper.py`, `scripts/fetch_products_with_apk.py`
+      and the old `data/products_with_apk.json`.
+- [x] Remove `scripts/__pycache__/` from git and add a `.gitignore`.
+- [ ] Remove the empty `requirements.txt`, or fill it in if dependencies appear.
