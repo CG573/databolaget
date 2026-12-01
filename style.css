@@ -61,6 +61,15 @@ a:hover {
   margin-bottom: 3px;
 }
 
+#show-more {
+  padding: 0.5rem 1.5rem;
+  font: inherit;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+}
+
 #controls input, #controls select {
   padding: 5px;
   border: 1px solid #ccc;
