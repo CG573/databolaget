@@ -52,20 +52,21 @@
       annoying, deploy code-only pushes with the last good data instead.
 - [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
 
-## 3. Frontend
+## 3. Frontend (done 2026-12-01, not deployed yet)
+
+Out-of-stock products are hidden by default; order items are shown with a badge.
 
 - [x] Load `data/products.json` (new shape: `{generatedAt, count, products}`) and remove the GitHub API call for "Senast uppdaterad".
 - [x] Remove the duplicate `fetchData()` call.
 - [x] Render only the top ~200 rows, with a "visa fler" (show more) button, or use a virtualized list.
 - [x] Precompute a lowercase search string for each product at load time.
-- [ ] Filters: category, max price, max volume, minimum ABV, "dölj ordervaror" (hide order items), "dölj slutsålda" (hide out of stock).
-- [ ] Fix "Inga ordervaror" to mean `assortment !== 'BS'`.
-- [ ] Toggle for APK with or without deposit (pant).
-      The site's shelf price includes the deposit (`priceInclVat`), so the
-      price with deposit is probably the better default.
-- [ ] Show APK 0 as `0.00`, not `-`.
-- [ ] Clickable column headers for sorting.
-- [ ] Keep filter and sort state in the URL query string.
+- [x] Filters: category, max price, max volume, minimum ABV, "dölj ordervaror" (hide order items), "dölj slutsålda" (hide out of stock).
+- [x] Fix "Inga ordervaror" to mean `assortment !== 'BS'`.
+- [x] Toggle for APK with or without deposit (pant).
+      On by default, since the site's shelf price includes the deposit (`priceInclVat`).
+- [x] Show APK 0 as `0.00`, not `-`.
+- [x] Clickable column headers for sorting.
+- [x] Keep filter and sort state in the URL query string.
 
 ## 4. Polish
 

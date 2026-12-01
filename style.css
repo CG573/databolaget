@@ -5,9 +5,13 @@ body {
   color: #222;
 }
 
-
 header {
   margin-bottom: 1.5rem;
+}
+
+h1 {
+  font-weight: 700;
+  letter-spacing: 0.5px;
 }
 
 table {
@@ -27,17 +31,49 @@ td {
   text-align: left;
 }
 
-h1 {
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
 th {
   font-weight: 600;
+  white-space: nowrap;
 }
 
-tr:hover {
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+th[data-sort] {
+  cursor: pointer;
+  user-select: none;
+}
+
+th[data-sort]:hover {
+  background: #e2e2e2;
+}
+
+th[aria-sort="ascending"]::after {
+  content: " ▲";
+}
+
+th[aria-sort="descending"]::after {
+  content: " ▼";
+}
+
+tbody tr:hover {
   background: #f3f3f3;
+}
+
+tr.out-of-stock {
+  color: #888;
+}
+
+.badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 3px;
+  font-size: 0.75rem;
+  background: #e8e8e8;
+  color: #555;
 }
 
 a {
@@ -49,10 +85,12 @@ a:hover {
   text-decoration: underline;
 }
 
-#controls > div {
-  margin-bottom: 10px;
-  display: inline-block;
-  margin-right: 20px;
+#controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 1.25rem;
 }
 
 #controls label {
@@ -61,8 +99,33 @@ a:hover {
   margin-bottom: 3px;
 }
 
-#show-more {
-  padding: 0.5rem 1.5rem;
+#controls .checks label {
+  font-weight: 400;
+  margin: 0;
+}
+
+#controls input[type="search"] {
+  width: 16rem;
+}
+
+#controls input[type="number"] {
+  width: 7rem;
+}
+
+#controls input,
+#controls select {
+  padding: 5px;
+  font: inherit;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+}
+
+#controls input[type="checkbox"] {
+  padding: 0;
+}
+
+button {
+  padding: 0.4rem 1.2rem;
   font: inherit;
   border: 1px solid #ccc;
   border-radius: 4px;
@@ -70,8 +133,10 @@ a:hover {
   cursor: pointer;
 }
 
-#controls input, #controls select {
-  padding: 5px;
-  border: 1px solid #ccc;
-  border-radius: 4px;
+button:hover {
+  background: #f0f0f0;
+}
+
+#show-more {
+  padding: 0.5rem 1.5rem;
 }

@@ -1,81 +1,150 @@
 const DATA_FILE_PATH = 'data/products.json';
 const SEARCH_DELAY_MS = 300;
+const ROWS_PER_PAGE = 200; // rendering all ~28k rows takes seconds
 
+// Every filter and the sort live here, and are mirrored in the URL so a
+// search can be shared or survive a refresh. Only non-default values are
+// written to the URL.
+const DEFAULTS = {
+    q: '',
+    cat: '',
+    maxPrice: '',
+    maxVol: '',
+    minAbv: '',
+    hideOrder: false,
+    hideOos: true,
+    deposit: true,
+    sort: 'apk',
+    dir: 'desc',
+};
+const URL_KEYS = {
+    q: 'q', cat: 'kategori', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
+    hideOrder: 'dolj-ordervaror', hideOos: 'dolj-slutsalda', deposit: 'pant',
+    sort: 'sortera', dir: 'ordning',
+};
+// The direction a column sorts in when you first click it.
+const FIRST_DIR = { name: 'asc', category: 'asc', vol: 'desc', abv: 'desc', price: 'asc', apk: 'desc' };
+
+let state = { ...DEFAULTS };
 let allProducts = [];
-const tableBody = document.querySelector('#products-table tbody');
-
-const productName = p => `${p.bold} ${p.thin}`.trim();
-const productUrl = p => `https://www.systembolaget.se/${p.nr}`;
-const nameCollator = new Intl.Collator('sv', { sensitivity: 'base' });
-
-function applyFiltersAndSort() {
-    let products = allProducts;
-
-    const searchTerm = document.getElementById('search').value.trim().toLowerCase();
-    if (searchTerm) {
-        products = products.filter(p => p.searchText.includes(searchTerm));
-    }
-
-    const assortment = document.getElementById('filter-assortment').value;
-    if (assortment) {
-        products = products.filter(p => p.assortment === assortment);
-    }
-
-    const sortBy = document.getElementById('sort-by').value;
-    const byNumber = (key, dir) => (a, b) => dir * ((a[key] ?? 0) - (b[key] ?? 0));
-    const sorters = {
-        'apk-desc': byNumber('apk', -1),
-        'apk-asc': byNumber('apk', 1),
-        'price-asc': byNumber('price', 1),
-        'price-desc': byNumber('price', -1),
-        'volume-desc': byNumber('vol', -1),
-        'name-asc': (a, b) => nameCollator.compare(a.name, b.name),
-    };
-    products = [...products].sort(sorters[sortBy]);
-
-    renderTable(products);
-}
-
-function showLastUpdated(generatedAt) {
-    const formatted = new Intl.DateTimeFormat('sv-SE', {
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Europe/Stockholm',
-    }).format(new Date(generatedAt));
-    document.getElementById('last-updated-time').textContent = `Senast uppdaterad: ${formatted}`;
-}
-
-async function fetchData() {
-    try {
-        const response = await fetch(DATA_FILE_PATH);
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        const data = await response.json();
-
-        // Build each product's search text once, instead of on every keystroke.
-        allProducts = data.products.map(p => ({
-            ...p,
-            name: productName(p),
-            searchText: [productName(p), p.cat1, p.cat2, p.country, ...p.grapes]
-                .filter(Boolean).join(' ').toLowerCase(),
-        }));
-
-        showLastUpdated(data.generatedAt);
-        applyFiltersAndSort();
-    } catch (error) {
-        console.error('Could not fetch products:', error);
-        tableBody.innerHTML = '<tr><td colspan="7">Kunde inte ladda produkterna.</td></tr>';
-    }
-}
-
-// Rendering all ~28k rows takes seconds, so show a page at a time.
-const ROWS_PER_PAGE = 200;
 let currentProducts = [];
 let shownRows = 0;
+
+const $ = id => document.getElementById(id);
+const tableBody = document.querySelector('#products-table tbody');
+const collator = new Intl.Collator('sv', { sensitivity: 'base' });
+const fmtNumber = (n, decimals = 0) => n.toLocaleString('sv-SE', {
+    minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+});
+
+// ---- State <-> URL and controls ---------------------------------------------
+
+function readStateFromUrl() {
+    const params = new URLSearchParams(location.search);
+    const next = { ...DEFAULTS };
+    for (const [key, urlKey] of Object.entries(URL_KEYS)) {
+        if (!params.has(urlKey)) continue;
+        const value = params.get(urlKey);
+        next[key] = typeof DEFAULTS[key] === 'boolean' ? value === '1' : value;
+    }
+    if (!(next.sort in FIRST_DIR)) next.sort = DEFAULTS.sort;
+    if (next.dir !== 'asc' && next.dir !== 'desc') next.dir = FIRST_DIR[next.sort];
+    return next;
+}
+
+function writeStateToUrl() {
+    const params = new URLSearchParams();
+    for (const [key, urlKey] of Object.entries(URL_KEYS)) {
+        if (state[key] === DEFAULTS[key]) continue;
+        params.set(urlKey, typeof state[key] === 'boolean' ? (state[key] ? '1' : '0') : state[key]);
+    }
+    const query = params.toString();
+    history.replaceState(null, '', query ? `?${query}` : location.pathname);
+}
+
+const CONTROLS = {
+    q: 'search', cat: 'category', maxPrice: 'max-price', maxVol: 'max-volume', minAbv: 'min-abv',
+    hideOrder: 'hide-order', hideOos: 'hide-out-of-stock', deposit: 'with-deposit',
+};
+
+function stateToControls() {
+    for (const [key, id] of Object.entries(CONTROLS)) {
+        const el = $(id);
+        if (el.type === 'checkbox') el.checked = state[key];
+        else el.value = state[key];
+    }
+}
+
+function controlsToState() {
+    for (const [key, id] of Object.entries(CONTROLS)) {
+        const el = $(id);
+        state[key] = el.type === 'checkbox' ? el.checked : el.value.trim();
+    }
+}
+
+// ---- Filtering and sorting --------------------------------------------------
+
+const price = p => (state.deposit ? p.priceDeposit : p.price);
+const apk = p => (state.deposit ? p.apkDeposit : p.apk);
+
+function parseLimit(value) {
+    const n = parseFloat(String(value).replace(',', '.'));
+    return Number.isFinite(n) ? n : null;
+}
+
+function filteredProducts() {
+    const q = state.q.toLowerCase();
+    const maxPrice = parseLimit(state.maxPrice);
+    const maxVol = parseLimit(state.maxVol);
+    const minAbv = parseLimit(state.minAbv);
+
+    return allProducts.filter(p =>
+        (!q || p.searchText.includes(q)) &&
+        (!state.cat || p.cat1 === state.cat) &&
+        (maxPrice === null || price(p) <= maxPrice) &&
+        (maxVol === null || p.vol <= maxVol) &&
+        (minAbv === null || p.abv >= minAbv) &&
+        (!state.hideOrder || p.assortment !== 'BS') &&
+        (!state.hideOos || !p.outOfStock)
+    );
+}
+
+function sortProducts(products) {
+    const dir = state.dir === 'asc' ? 1 : -1;
+    const keys = {
+        vol: p => p.vol,
+        abv: p => p.abv,
+        price,
+        apk,
+    };
+    let compare;
+    if (state.sort === 'name') {
+        compare = (a, b) => collator.compare(a.name, b.name);
+    } else if (state.sort === 'category') {
+        compare = (a, b) => collator.compare(a.category, b.category) || collator.compare(a.name, b.name);
+    } else {
+        const key = keys[state.sort];
+        compare = (a, b) => (key(a) ?? 0) - (key(b) ?? 0);
+    }
+    return products.sort((a, b) => dir * compare(a, b));
+}
+
+function update({ pushUrl = true } = {}) {
+    if (pushUrl) writeStateToUrl();
+    renderSortIndicators();
+    renderTable(sortProducts(filteredProducts()));
+}
+
+// ---- Rendering --------------------------------------------------------------
+
+function renderSortIndicators() {
+    for (const th of document.querySelectorAll('th[data-sort]')) {
+        const active = th.dataset.sort === state.sort;
+        th.setAttribute('aria-sort', active ? (state.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    }
+    document.querySelector('th[data-sort="price"]').textContent =
+        state.deposit ? 'Pris inkl. pant' : 'Pris';
+}
 
 function renderTable(products) {
     tableBody.innerHTML = '';
@@ -96,15 +165,29 @@ function appendRows() {
 
     for (const p of next) {
         const row = tableBody.insertRow();
-        row.insertCell().textContent = p.name;
-        row.insertCell().textContent = p.cat2 || p.cat1 || '-';
-        row.insertCell().textContent = p.vol ?? '-';
-        row.insertCell().textContent = p.abv != null ? `${p.abv}%` : '-';
-        row.insertCell().textContent = p.price != null ? `${p.price.toFixed(2)} kr` : '-';
-        row.insertCell().textContent = p.apk != null ? p.apk.toFixed(2) : '-';
+        if (p.outOfStock) row.classList.add('out-of-stock');
+
+        const nameCell = row.insertCell();
+        nameCell.textContent = p.name;
+        if (p.outOfStock) nameCell.append(badge('Slutsåld'));
+        if (p.assortment === 'BS') nameCell.append(badge('Ordervara'));
+
+        row.insertCell().textContent = p.category;
+
+        const cells = [
+            p.vol != null ? fmtNumber(p.vol) : '-',
+            p.abv != null ? `${fmtNumber(p.abv, 1)} %` : '-',
+            price(p) != null ? `${fmtNumber(price(p), 2)} kr` : '-',
+            apk(p) != null ? fmtNumber(apk(p), 2) : '-',
+        ];
+        for (const text of cells) {
+            const cell = row.insertCell();
+            cell.className = 'num';
+            cell.textContent = text;
+        }
 
         const link = document.createElement('a');
-        link.href = productUrl(p);
+        link.href = `https://www.systembolaget.se/${p.nr}`;
         link.textContent = 'Visa';
         link.target = '_blank';
         link.rel = 'noopener';
@@ -113,24 +196,113 @@ function appendRows() {
     updateShowMore();
 }
 
+function badge(text) {
+    const el = document.createElement('span');
+    el.className = 'badge';
+    el.textContent = text;
+    return el;
+}
+
 function updateShowMore() {
     const total = currentProducts.length;
-    const fmt = n => n.toLocaleString('sv-SE');
-    document.getElementById('result-count').textContent =
-        `Visar ${fmt(shownRows)} av ${fmt(total)} produkter`;
-    document.getElementById('show-more').hidden = shownRows >= total;
+    $('result-count').textContent = `Visar ${fmtNumber(shownRows)} av ${fmtNumber(total)} produkter`;
+    $('show-more').hidden = shownRows >= total;
 }
 
-document.getElementById('show-more').addEventListener('click', appendRows);
+function showLastUpdated(generatedAt) {
+    const formatted = new Intl.DateTimeFormat('sv-SE', {
+        year: 'numeric', month: 'long', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm',
+    }).format(new Date(generatedAt));
+    $('last-updated-time').textContent = `Senast uppdaterad: ${formatted}`;
+}
+
+function fillCategories() {
+    const counts = new Map();
+    for (const p of allProducts) counts.set(p.cat1, (counts.get(p.cat1) || 0) + 1);
+    const select = $('category');
+    for (const [cat, n] of [...counts].sort((a, b) => b[1] - a[1])) {
+        if (!cat) continue;
+        select.add(new Option(`${cat} (${fmtNumber(n)})`, cat));
+    }
+}
+
+// ---- Loading and events -----------------------------------------------------
+
+async function fetchData() {
+    try {
+        const response = await fetch(DATA_FILE_PATH);
+        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+        const data = await response.json();
+
+        // Work out everything derived once, instead of on every keystroke.
+        allProducts = data.products.map(p => {
+            const name = `${p.bold} ${p.thin}`.trim();
+            return {
+                ...p,
+                name,
+                category: p.cat2 || p.cat1 || '',
+                priceDeposit: p.price != null ? p.price + (p.deposit || 0) : null,
+                searchText: [name, p.cat1, p.cat2, p.country, ...p.grapes]
+                    .filter(Boolean).join(' ').toLowerCase(),
+            };
+        });
+
+        showLastUpdated(data.generatedAt);
+        fillCategories();
+        stateToControls(); // again, now that the category options exist
+        update({ pushUrl: false });
+    } catch (error) {
+        console.error('Could not fetch products:', error);
+        tableBody.innerHTML = '<tr><td colspan="7">Kunde inte ladda produkterna.</td></tr>';
+    }
+}
 
 let searchTimeout = null;
-function debouncedApplyFiltersAndSort() {
+function onControlChange(event) {
+    controlsToState();
     clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(applyFiltersAndSort, SEARCH_DELAY_MS);
+    // Typing waits until you pause; everything else updates at once.
+    if (event.type === 'input' && event.target.type !== 'checkbox') {
+        searchTimeout = setTimeout(update, SEARCH_DELAY_MS);
+    } else {
+        update();
+    }
 }
 
-document.getElementById('search').addEventListener('input', debouncedApplyFiltersAndSort);
-document.getElementById('filter-assortment').addEventListener('change', applyFiltersAndSort);
-document.getElementById('sort-by').addEventListener('change', applyFiltersAndSort);
+for (const id of Object.values(CONTROLS)) {
+    const el = $(id);
+    el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', onControlChange);
+}
 
+for (const th of document.querySelectorAll('th[data-sort]')) {
+    th.tabIndex = 0;
+    const sortBy = () => {
+        const key = th.dataset.sort;
+        state.dir = state.sort === key ? (state.dir === 'asc' ? 'desc' : 'asc') : FIRST_DIR[key];
+        state.sort = key;
+        update();
+    };
+    th.addEventListener('click', sortBy);
+    th.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sortBy(); }
+    });
+}
+
+$('reset').addEventListener('click', () => {
+    state = { ...DEFAULTS };
+    stateToControls();
+    update();
+});
+
+$('show-more').addEventListener('click', appendRows);
+
+window.addEventListener('popstate', () => {
+    state = readStateFromUrl();
+    stateToControls();
+    update({ pushUrl: false });
+});
+
+state = readStateFromUrl();
+stateToControls();
 fetchData();
