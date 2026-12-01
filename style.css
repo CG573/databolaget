@@ -321,6 +321,16 @@ tr.out-of-stock td.apk {
   background: var(--red);
 }
 
+.badge.stock {
+  color: #fff;
+  background: var(--green);
+}
+
+.badge.stock.none {
+  color: var(--red);
+  background: #f6e3e3;
+}
+
 a {
   color: var(--green);
 }

@@ -43,6 +43,7 @@ const FIRST_DIR = { name: 'asc', category: 'asc', vol: 'desc', abv: 'desc', pric
 let state = { ...DEFAULTS };
 let storeProducts = null; // Set of product numbers in the chosen store
 let storeInfo = null;
+let storeStock = null; // {full, fetchedAt, stock: {nr: count}} for the chosen store, if fetched
 let allProducts = [];
 let currentProducts = [];
 let shownRows = 0;
@@ -131,7 +132,7 @@ function filteredProducts() {
         (!state.hideOrder || p.assortment !== 'BS') &&
         (!state.hideUs || p.country !== 'USA') &&
         (!state.euOnly || EU_COUNTRIES.has(p.country)) &&
-        (!state.hideOos || !p.outOfStock) &&
+        (!state.hideOos || !(p.outOfStock || storeStock?.stock[p.nr] === 0)) &&
         (!state.dropsOnly || p.drop)
     );
 }
@@ -199,6 +200,9 @@ function appendRows() {
         if (p.outOfStock) nameCell.append(badge('Slutsåld'));
         if (p.assortment === 'BS') nameCell.append(badge('Ordervara'));
         if (p.drop) nameCell.append(badge('Sänkt pris', 'drop'));
+        const stock = storeStock?.stock[p.nr];
+        if (stock > 0) nameCell.append(badge(`${fmtNumber(stock)} st`, 'stock'));
+        else if (stock === 0 && !p.outOfStock) nameCell.append(badge('Slut i butiken', 'stock none'));
 
         nameCell.className = 'name';
 
@@ -313,10 +317,12 @@ async function loadStoreIndex() {
 async function loadStore() {
     storeProducts = null;
     storeInfo = null;
+    storeStock = null;
     if (state.store) {
         storeInfo = storeIndex.find(s => s.id === state.store) || null;
+        const id = encodeURIComponent(state.store);
         try {
-            const response = await fetch(`${STORES_PATH}${encodeURIComponent(state.store)}.json`);
+            const response = await fetch(`${STORES_PATH}${id}.json`);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             storeProducts = new Set((await response.json()).products);
         } catch (error) {
@@ -324,8 +330,25 @@ async function loadStore() {
             state.store = '';
             $('store').value = '';
         }
+        // Stock counts are optional: most stores only have them for their
+        // best products by APK, and a new store has none yet.
+        if (storeProducts) {
+            try {
+                const response = await fetch(`${STORES_PATH}${id}.stock.json`);
+                if (response.ok) storeStock = await response.json();
+            } catch (error) {
+                console.warn('No stock counts for store:', error);
+            }
+        }
     }
     renderStoreNote();
+}
+
+function fmtDate(iso, withTime = false) {
+    return new Intl.DateTimeFormat('sv-SE', {
+        day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm',
+        ...(withTime && { hour: '2-digit', minute: '2-digit' }),
+    }).format(new Date(iso));
 }
 
 function renderStoreNote() {
@@ -334,10 +357,12 @@ function renderStoreNote() {
         note.textContent = '';
         return;
     }
-    const when = new Intl.DateTimeFormat('sv-SE', {
-        day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm',
-    }).format(new Date(storeInfo.fetchedAt));
-    note.textContent = `Butikens sortiment, hämtat ${when}`;
+    const parts = [`sortiment ${fmtDate(storeInfo.fetchedAt)}`];
+    if (storeStock) {
+        const scope = storeStock.full ? 'lager' : 'lager för topp 100 APK';
+        parts.push(`${scope} ${fmtDate(storeStock.fetchedAt, true)}`);
+    }
+    note.textContent = `Hämtat: ${parts.join(', ')}`;
 }
 
 async function fetchData() {
