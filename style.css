@@ -140,3 +140,131 @@ button:hover {
 #show-more {
   padding: 0.5rem 1.5rem;
 }
+
+/* ---- Phone layout ----------------------------------------------------------
+   Each product becomes a card. The table header stays as a row of sort
+   buttons, since there is no other way to sort on a phone. */
+@media (max-width: 700px) {
+  body {
+    margin: 1rem;
+  }
+
+  #controls {
+    gap: 0.6rem;
+  }
+
+  #controls > div {
+    flex: 1 1 40%;
+  }
+
+  #controls > div:first-child,
+  #controls .checks {
+    flex-basis: 100%;
+  }
+
+  #controls input[type="search"],
+  #controls input[type="number"],
+  #controls select {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  #controls .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+  }
+
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  thead {
+    display: block;
+    background: none;
+  }
+
+  thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.75rem;
+  }
+
+  th {
+    border: 1px solid #ccc;
+    border-radius: 999px;
+    padding: 0.25rem 0.75rem;
+    background: #fff;
+    font-size: 0.85rem;
+  }
+
+  th.link {
+    display: none;
+  }
+
+  th[aria-sort="ascending"],
+  th[aria-sort="descending"] {
+    background: #222;
+    border-color: #222;
+    color: #fff;
+  }
+
+  tbody tr {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.15rem 0.5rem;
+    padding: 0.75rem;
+    margin-bottom: 0.6rem;
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+  }
+
+  td {
+    padding: 0;
+    border: 0;
+  }
+
+  td.name {
+    grid-column: 1 / -1;
+    font-weight: 600;
+    font-size: 1rem;
+  }
+
+  td.category {
+    grid-column: 1 / 4;
+    color: #666;
+  }
+
+  td.link {
+    grid-column: 4;
+    grid-row: 2;
+    text-align: right;
+  }
+
+  td.num {
+    text-align: left;
+  }
+
+  td.num::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.7rem;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  td.apk {
+    font-weight: 700;
+  }
+
+  /* Messages like "Inga produkter matchar." */
+  tbody tr:only-child td[colspan] {
+    grid-column: 1 / -1;
+  }
+}

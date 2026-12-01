@@ -172,26 +172,36 @@ function appendRows() {
         if (p.outOfStock) nameCell.append(badge('Slutsåld'));
         if (p.assortment === 'BS') nameCell.append(badge('Ordervara'));
 
-        row.insertCell().textContent = p.category;
+        nameCell.className = 'name';
 
+        const category = row.insertCell();
+        category.className = 'category';
+        category.textContent = p.category;
+
+        // data-label is shown as a caption in the phone layout, where the
+        // table header is hidden.
         const cells = [
-            p.vol != null ? fmtNumber(p.vol) : '-',
-            p.abv != null ? `${fmtNumber(p.abv, 1)} %` : '-',
-            price(p) != null ? `${fmtNumber(price(p), 2)} kr` : '-',
-            apk(p) != null ? fmtNumber(apk(p), 2) : '-',
+            ['Volym', p.vol != null ? `${fmtNumber(p.vol)} ml` : '-'],
+            ['Alkohol', p.abv != null ? `${fmtNumber(p.abv, 1)} %` : '-'],
+            ['Pris', price(p) != null ? `${fmtNumber(price(p), 2)} kr` : '-'],
+            ['APK', apk(p) != null ? fmtNumber(apk(p), 2) : '-'],
         ];
-        for (const text of cells) {
+        for (const [label, text] of cells) {
             const cell = row.insertCell();
             cell.className = 'num';
+            cell.dataset.label = label;
             cell.textContent = text;
         }
+        row.cells[row.cells.length - 1].classList.add('apk');
 
         const link = document.createElement('a');
         link.href = `https://www.systembolaget.se/${p.nr}`;
         link.textContent = 'Visa';
         link.target = '_blank';
         link.rel = 'noopener';
-        row.insertCell().appendChild(link);
+        const linkCell = row.insertCell();
+        linkCell.className = 'link';
+        linkCell.appendChild(link);
     }
     updateShowMore();
 }
