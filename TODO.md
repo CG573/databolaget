@@ -48,8 +48,9 @@
 - [x] A failed fetch fails the job and nothing is deployed, so the live site keeps yesterday's data.
 - [x] Run tests on pull requests (tests only, no fetch or deploy).
 - [x] Don't push the workflow before step 3's data loading (the page now reads `data/products.json`).
-- [ ] A push to master also refetches (~10 min). Fine for now; if it gets
-      annoying, deploy code-only pushes with the last good data instead.
+- [x] Pushes that only change the page reuse the live data (checked by
+      `scripts/check_products.py`) and deploy in about a minute; nightly runs and
+      pushes touching `scripts/` or `.github/` refetch.
 - [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
 
 ## 3. Frontend (done 2026-12-01)

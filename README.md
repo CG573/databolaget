@@ -30,6 +30,10 @@ GitHub Actions (nightly, 03:00 UTC)
   and no framework. It loads the JSON once and filters and sorts in the browser.
 - The data is never committed. Each run deploys a fresh copy, and if a fetch
   fails nothing is deployed, so the site keeps the last good data.
+- A push that only changes the page skips the fetch and redeploys the live data
+  (after checking it's complete), so page changes go out in about a minute.
+- Price history is kept on the `data` branch (`price_history.json`, changes
+  only). Products that got cheaper in the last 30 days get a "Sänkt pris" badge.
 
 ### API quirks the fetcher works around
 

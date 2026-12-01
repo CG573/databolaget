@@ -37,13 +37,46 @@ jobs:
       contents: write # to commit the price history to the data branch
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # to see which files a push changed
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      # A push that only changes the page reuses the live data instead of
+      # spending ~12 minutes refetching it. Nightly and manual runs, and
+      # pushes touching the fetcher or workflow, always fetch.
+      - name: Decide whether to fetch
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          fetch=true
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="${GITHUB_REPOSITORY#*/}"
+          if [ "$name" = "$owner.github.io" ]; then live="https://$name"; else live="https://$owner.github.io/$name"; fi
+
+          if [ "$EVENT" = push ] && changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" 2>/dev/null); then
+            echo "Changed files:"; echo "$changed"
+            if echo "$changed" | grep -qE '^(scripts/|\.github/)'; then
+              echo "The fetcher or workflow changed; fetching."
+            elif curl -fsSL "$live/data/products.json" -o live.json \
+                && python scripts/check_products.py live.json; then
+              mkdir -p _site/data
+              mv live.json _site/data/products.json
+              fetch=false
+              echo "Only the page changed; reusing the live data."
+            else
+              echo "Couldn't get usable live data; fetching."
+            fi
+          fi
+          echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
+
       # If this fails the job fails, nothing is deployed and the live site
       # keeps yesterday's data. GitHub emails you about the failed run.
       - name: Fetch products
+        if: steps.mode.outputs.fetch == 'true'
         env:
           SB_API_KEY: ${{ secrets.SB_API_KEY }}
         run: python -u scripts/fetch_products.py --out _site/data/products.json
@@ -51,6 +84,7 @@ jobs:
       # The price history lives on its own `data` branch, so master never
       # gets bot commits but every version of the history is kept.
       - name: Check out price history
+        if: steps.mode.outputs.fetch == 'true'
         run: |
           git config --global user.name "databolaget-bot"
           git config --global user.email "databolaget-bot@users.noreply.github.com"
@@ -63,12 +97,14 @@ jobs:
           fi
 
       - name: Update price history
+        if: steps.mode.outputs.fetch == 'true'
         run: >
           python scripts/update_price_history.py
           --products _site/data/products.json
           --history history/price_history.json
 
       - name: Save price history
+        if: steps.mode.outputs.fetch == 'true'
         working-directory: history
         run: |
           git add price_history.json
