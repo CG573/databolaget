@@ -37,7 +37,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     permissions:
       contents: write # to commit the price history and store lists to the data branch
     steps:
@@ -78,14 +78,6 @@ jobs:
           fi
           echo "fetch=$fetch" >> "$GITHUB_OUTPUT"
 
-      # If this fails the job fails, nothing is deployed and the live site
-      # keeps yesterday's data. GitHub emails you about the failed run.
-      - name: Fetch products
-        if: steps.mode.outputs.fetch == 'true'
-        env:
-          SB_API_KEY: ${{ secrets.SB_API_KEY }}
-        run: python -u scripts/fetch_products.py --out _site/data/products.json
-
       # The price history and store lists live on their own `data` branch, so
       # master never gets bot commits but every version is kept. Every run
       # needs it, since even page-only deploys include the store lists.
@@ -100,6 +92,37 @@ jobs:
             echo "No data branch yet; starting a new history."
             git worktree add --orphan -b data history
           fi
+
+      # Stock counts take about 90 minutes of one-product-at-a-time requests,
+      # so they run in the background while the products and store lists are
+      # fetched. They use the live products and the store lists from the data
+      # branch, both from the previous night. Only nightly and manual runs.
+      - name: Start fetching stock counts
+        id: stock
+        if: steps.mode.outputs.fetch == 'true' && github.event_name != 'push'
+        env:
+          SB_API_KEY: ${{ secrets.SB_API_KEY }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          name="${GITHUB_REPOSITORY#*/}"
+          if [ "$name" = "$owner.github.io" ]; then live="https://$name"; else live="https://$owner.github.io/$name"; fi
+          if ! curl -fsSL "$live/data/products.json" -o live-products.json || [ ! -f history/stores/index.json ]; then
+            echo "No live products or store lists yet; skipping stock counts."
+            exit 0
+          fi
+          cp -r history/stores stock-input
+          ( python -u scripts/fetch_stock.py --products live-products.json \
+              --stores-dir stock-input --full "$NIGHTLY_STORES" --top 100 --out-dir stock \
+            ; echo $? > stock.status ) > stock.log 2>&1 &
+          echo "started=true" >> "$GITHUB_OUTPUT"
+
+      # If this fails the job fails, nothing is deployed and the live site
+      # keeps yesterday's data. GitHub emails you about the failed run.
+      - name: Fetch products
+        if: steps.mode.outputs.fetch == 'true'
+        env:
+          SB_API_KEY: ${{ secrets.SB_API_KEY }}
+        run: python -u scripts/fetch_products.py --out _site/data/products.json
 
       - name: Update price history
         if: steps.mode.outputs.fetch == 'true'
@@ -120,6 +143,19 @@ jobs:
           --stores "$NIGHTLY_STORES" --featured "$NIGHTLY_STORES"
           --rotate 7 --out-dir history/stores
 
+      # A failed stock fetch keeps last night's counts and doesn't stop the
+      # deploy; the run page shows this step as failed.
+      - name: Wait for stock counts
+        if: steps.stock.outputs.started == 'true'
+        continue-on-error: true
+        run: |
+          while [ ! -f stock.status ]; do sleep 30; done
+          cat stock.log
+          if ls stock/*.stock.json > /dev/null 2>&1; then
+            cp stock/*.stock.json history/stores/
+          fi
+          exit "$(cat stock.status)"
+
       - name: Save data branch
         if: steps.mode.outputs.fetch == 'true'
         working-directory: history
@@ -129,7 +165,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Nothing changed."
           else
-            git commit -q -m "Updated price history and store lists."
+            git commit -q -m "Updated price history, store lists and stock counts."
             git push origin HEAD:refs/heads/data
           fi
 
