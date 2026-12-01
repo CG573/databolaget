@@ -1,37 +1,67 @@
-name: Update product data
+name: Update products and deploy
 
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Never run two deploys at once, but let a running one finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  update:
+  test:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+  build:
+    # Pull requests only run the tests.
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          # If your script needs extra deps later, add them here
+      # If this fails the job fails, nothing is deployed and the live site
+      # keeps yesterday's data. GitHub emails you about the failed run.
+      - name: Fetch products
+        env:
+          SB_API_KEY: ${{ secrets.SB_API_KEY }}
+        run: python -u scripts/fetch_products.py --out _site/data/products.json
 
-      - name: Run product fetcher
-        run: |
-          python scripts/fetch_products_with_apk.py
+      - name: Assemble site
+        run: cp index.html script.js style.css _site/
 
-      - name: Commit and push changes
-        run: |
-          git config user.name "databolaget-bot"
-          git config user.email "databolaget-bot@users.noreply.github.com"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
 
-          git add data/
-          git diff --cached --quiet || git commit -m "Update product data"
-          git push
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
