@@ -20,7 +20,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
-API_URL = "https://api-extern.systembolaget.se/sb-api-ecommerce/v2/productsearch/search"
+API_BASE = "https://api-extern.systembolaget.se/sb-api-ecommerce/"
+API_URL = API_BASE + "v2/productsearch/search"
 PAGE_SIZE = 30
 RESULT_CAP = 9_990           # results one query can page through (333 pages of 30)
 SLICE_TARGET = 9_000         # keep slices comfortably under the cap
@@ -61,7 +62,14 @@ class Client:
 
     def search(self, params):
         """Run one search request and return the decoded JSON body."""
-        url = f"{API_URL}?{urllib.parse.urlencode(params)}"
+        return self.get(API_URL, params)
+
+    def get(self, url, params=None):
+        """GET any API URL (absolute, or relative to API_BASE) and decode the JSON."""
+        if not url.startswith("https://"):
+            url = API_BASE + url
+        if params:
+            url = f"{url}?{urllib.parse.urlencode(params)}"
         req = urllib.request.Request(url, headers={
             "Ocp-Apim-Subscription-Key": self.key,
             "Accept": "application/json",
@@ -89,22 +97,22 @@ def price_params(lo, hi):
     return {"price.min": int(lo), "price.max": int(hi)}
 
 
-def count(client, lo, hi):
-    body = client.search({**price_params(lo, hi), "page": 1, "size": 1})
+def count(client, lo, hi, base=None):
+    body = client.search({**(base or {}), **price_params(lo, hi), "page": 1, "size": 1})
     try:
         return body["metadata"]["docCount"]
     except (KeyError, TypeError) as e:
         raise ApiError(f"Unexpected response shape: {str(body)[:200]}") from e
 
 
-def price_slices(client, lo=PRICE_MIN, hi=PRICE_MAX, total=None, log=print):
+def price_slices(client, lo=PRICE_MIN, hi=PRICE_MAX, total=None, log=print, base=None):
     """Yield (lo, hi, docCount) whole-krona ranges that each fit under SLICE_TARGET.
 
     Bounds are integers and inclusive, and a product priced 15.90 only matches
     a range spanning both 15 and 16. So the halves are [lo, mid] and [mid, hi],
     overlapping on products priced exactly `mid`; fetch_all deduplicates them.
     """
-    n = count(client, lo, hi) if total is None else total
+    n = count(client, lo, hi, base) if total is None else total
     if n <= SLICE_TARGET:
         if n:
             yield lo, hi, n
@@ -113,17 +121,17 @@ def price_slices(client, lo=PRICE_MIN, hi=PRICE_MAX, total=None, log=print):
         raise ApiError(f"{n} products priced {lo}-{hi} kr; can't split further")
 
     mid = (lo + hi) // 2
-    left = count(client, lo, mid)
-    right = count(client, mid, hi)
-    exact = count(client, mid, mid)
+    left = count(client, lo, mid, base)
+    right = count(client, mid, hi, base)
+    exact = count(client, mid, mid, base)
     if left + right - exact != n:
         # Halves that don't add up mean the API isn't applying the price
         # filter the way we think, e.g. renamed or changed parameters.
         raise ApiError(f"Price halves don't add up ({left} + {right} - {exact} != {n}); "
                        "the API's price filter may have changed")
     log(f"  split {lo}-{hi} kr ({n}) -> {left} + {right}")
-    yield from price_slices(client, lo, mid, left, log)
-    yield from price_slices(client, mid, hi, right, log)
+    yield from price_slices(client, lo, mid, left, log, base)
+    yield from price_slices(client, mid, hi, right, log, base)
 
 
 # No sort order the API offers is stable: products that tie (e.g. same name,
@@ -138,11 +146,11 @@ SORT_PASSES = [
 ]
 
 
-def fetch_pages(client, lo, hi, sort=None, pool=None):
+def fetch_pages(client, lo, hi, sort=None, pool=None, base=None):
     """Fetch every page of one query. With a thread pool, the first page gives
     totalPages and the rest are fetched concurrently."""
     def get(page):
-        body = client.search({**price_params(lo, hi), **(sort or {}),
+        body = client.search({**(base or {}), **price_params(lo, hi), **(sort or {}),
                               "page": page, "size": PAGE_SIZE})
         return body.get("products") or [], body.get("metadata") or {}
 
@@ -165,11 +173,11 @@ def fetch_pages(client, lo, hi, sort=None, pool=None):
         products.extend(batch)
 
 
-def fetch_slice(client, lo, hi, expected, log=print, pool=None):
+def fetch_slice(client, lo, hi, expected, log=print, pool=None, base=None):
     """Fetch every product in a price slice, as a dict keyed by product number."""
     found = {}
     for i, sort in enumerate(SORT_PASSES):
-        for p in fetch_pages(client, lo, hi, sort, pool):
+        for p in fetch_pages(client, lo, hi, sort, pool, base):
             if p.get("productNumber"):
                 found[p["productNumber"]] = p
         log(f"  {lo}-{hi} kr, pass {i + 1}: {len(found)} of {expected}")
@@ -181,13 +189,20 @@ def fetch_slice(client, lo, hi, expected, log=print, pool=None):
     return found
 
 
-def fetch_all(client, log=print, workers=WORKERS):
-    total = count(client, PRICE_MIN, PRICE_MAX)
+def fetch_all(client, log=print, workers=WORKERS, base=None, pool=None):
+    """Fetch every product matching `base` (extra search parameters, e.g. a
+    store filter). Returns (products, the count the API reported)."""
+    total = count(client, PRICE_MIN, PRICE_MAX, base)
     log(f"API reports {total} products")
     by_number = {}
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for lo, hi, n in price_slices(client, total=total, log=log):
-            by_number.update(fetch_slice(client, lo, hi, n, log, pool))
+    own_pool = pool is None
+    pool = pool or ThreadPoolExecutor(max_workers=workers)
+    try:
+        for lo, hi, n in price_slices(client, total=total, log=log, base=base):
+            by_number.update(fetch_slice(client, lo, hi, n, log, pool, base))
+    finally:
+        if own_pool:
+            pool.shutdown()
     return list(by_number.values()), total
 
 

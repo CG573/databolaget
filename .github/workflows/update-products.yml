@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Stores fetched every night and listed first on the page. Every other
+  # store is refreshed once a week by the nightly rotation.
+  NIGHTLY_STORES: "2501,2503,2520" # Luleå: Storgatan 61, Storheden, Skutviken
+
 # Never run two deploys at once, but let a running one finish.
 concurrency:
   group: pages
@@ -32,9 +37,9 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
-      contents: write # to commit the price history to the data branch
+      contents: write # to commit the price history and store lists to the data branch
     steps:
       - uses: actions/checkout@v4
         with:
@@ -81,10 +86,10 @@ jobs:
           SB_API_KEY: ${{ secrets.SB_API_KEY }}
         run: python -u scripts/fetch_products.py --out _site/data/products.json
 
-      # The price history lives on its own `data` branch, so master never
-      # gets bot commits but every version of the history is kept.
-      - name: Check out price history
-        if: steps.mode.outputs.fetch == 'true'
+      # The price history and store lists live on their own `data` branch, so
+      # master never gets bot commits but every version is kept. Every run
+      # needs it, since even page-only deploys include the store lists.
+      - name: Check out data branch
         run: |
           git config --global user.name "databolaget-bot"
           git config --global user.email "databolaget-bot@users.noreply.github.com"
@@ -103,20 +108,38 @@ jobs:
           --products _site/data/products.json
           --history history/price_history.json
 
-      - name: Save price history
+      # A store failing shouldn't stop the product data from deploying, so
+      # this step can fail without failing the run; the run page shows it.
+      - name: Fetch store lists
+        if: steps.mode.outputs.fetch == 'true'
+        continue-on-error: true
+        env:
+          SB_API_KEY: ${{ secrets.SB_API_KEY }}
+        run: >
+          python -u scripts/fetch_stores.py
+          --stores "$NIGHTLY_STORES" --featured "$NIGHTLY_STORES"
+          --rotate 7 --out-dir history/stores
+
+      - name: Save data branch
         if: steps.mode.outputs.fetch == 'true'
         working-directory: history
         run: |
           git add price_history.json
+          [ -d stores ] && git add stores
           if git diff --cached --quiet; then
-            echo "No price changes."
+            echo "Nothing changed."
           else
-            git commit -q -m "Updated price history."
+            git commit -q -m "Updated price history and store lists."
             git push origin HEAD:refs/heads/data
           fi
 
       - name: Assemble site
-        run: cp index.html script.js style.css _site/
+        run: |
+          cp index.html script.js style.css _site/
+          if [ -d history/stores ]; then
+            mkdir -p _site/data
+            cp -r history/stores _site/data/stores
+          fi
 
       - uses: actions/upload-pages-artifact@v3
         with:

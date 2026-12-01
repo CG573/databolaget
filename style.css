@@ -101,7 +101,7 @@ main {
 
 #controls {
   display: grid;
-  grid-template-columns: 2fr 1.4fr 1fr 1fr 1fr;
+  grid-template-columns: repeat(6, 1fr);
   align-items: end;
   gap: 1rem 1.25rem;
   margin: 1.5rem 0;
@@ -137,11 +137,22 @@ main {
   background: var(--card);
 }
 
+/* Two rows of three filters: search, category, store; then the limits. */
+#controls > div {
+  grid-column: span 2;
+}
+
+#store-note {
+  margin-left: 0.4rem;
+  font-weight: 400;
+  font-size: 0.7rem;
+}
+
 #controls .checks {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 1.1rem;
-  grid-column: 1 / 5;
+  grid-column: span 5;
 }
 
 #controls .checks label {
@@ -160,6 +171,7 @@ main {
 }
 
 #controls .reset {
+  grid-column: span 1;
   justify-self: end;
 }
 
@@ -366,7 +378,12 @@ footer p {
     padding: 1rem;
   }
 
+  #controls > div {
+    grid-column: span 1;
+  }
+
   #controls .search,
+  #controls .store,
   #controls .checks {
     grid-column: 1 / -1;
   }

@@ -1,4 +1,5 @@
 const DATA_FILE_PATH = 'data/products.json';
+const STORES_PATH = 'data/stores/';
 const SEARCH_DELAY_MS = 300;
 const ROWS_PER_PAGE = 200; // rendering all ~28k rows takes seconds
 
@@ -8,6 +9,7 @@ const ROWS_PER_PAGE = 200; // rendering all ~28k rows takes seconds
 const DEFAULTS = {
     q: '',
     cat: '',
+    store: '',
     maxPrice: '',
     maxVol: '',
     minAbv: '',
@@ -19,7 +21,7 @@ const DEFAULTS = {
     dir: 'desc',
 };
 const URL_KEYS = {
-    q: 'q', cat: 'kategori', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
+    q: 'q', cat: 'kategori', store: 'butik', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
     hideOrder: 'dolj-ordervaror', hideOos: 'dolj-slutsalda', deposit: 'pant', dropsOnly: 'sankta',
     sort: 'sortera', dir: 'ordning',
 };
@@ -27,6 +29,8 @@ const URL_KEYS = {
 const FIRST_DIR = { name: 'asc', category: 'asc', vol: 'desc', abv: 'desc', price: 'asc', apk: 'desc' };
 
 let state = { ...DEFAULTS };
+let storeProducts = null; // Set of product numbers in the chosen store
+let storeInfo = null;
 let allProducts = [];
 let currentProducts = [];
 let shownRows = 0;
@@ -69,7 +73,7 @@ function writeStateToUrl() {
 }
 
 const CONTROLS = {
-    q: 'search', cat: 'category', maxPrice: 'max-price', maxVol: 'max-volume', minAbv: 'min-abv',
+    q: 'search', cat: 'category', store: 'store', maxPrice: 'max-price', maxVol: 'max-volume', minAbv: 'min-abv',
     hideOrder: 'hide-order', hideOos: 'hide-out-of-stock', deposit: 'with-deposit',
     dropsOnly: 'drops-only',
 };
@@ -108,6 +112,7 @@ function filteredProducts() {
     return allProducts.filter(p =>
         (!q || p.searchText.includes(q)) &&
         (!state.cat || p.cat1 === state.cat) &&
+        (!storeProducts || storeProducts.has(p.nr)) &&
         (maxPrice === null || price(p) <= maxPrice) &&
         (maxVol === null || p.vol <= maxVol) &&
         (minAbv === null || p.abv >= minAbv) &&
@@ -257,6 +262,70 @@ function fillCategories() {
 
 // ---- Loading and events -----------------------------------------------------
 
+let storeIndex = [];
+
+async function loadStoreIndex() {
+    try {
+        const response = await fetch(`${STORES_PATH}index.json`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        storeIndex = await response.json();
+    } catch (error) {
+        console.warn('No store lists available:', error);
+        $('store-control').hidden = true;
+        return;
+    }
+    const select = $('store');
+    const groups = new Map();
+    for (const s of storeIndex) {
+        const group = s.featured ? 'Uppdateras varje natt' : s.county || 'Övriga';
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(s);
+    }
+    const names = [...groups.keys()].sort((a, b) =>
+        (b === 'Uppdateras varje natt') - (a === 'Uppdateras varje natt') || collator.compare(a, b));
+    for (const name of names) {
+        const optgroup = document.createElement('optgroup');
+        optgroup.label = name;
+        for (const s of groups.get(name)) {
+            const label = s.name === s.address ? `${s.city}, ${s.name}` : `${s.city}, ${s.name} (${s.address})`;
+            const option = new Option(s.count == null ? `${label} – inga data än` : label, s.id);
+            option.disabled = s.count == null;
+            optgroup.append(option);
+        }
+        select.append(optgroup);
+    }
+}
+
+async function loadStore() {
+    storeProducts = null;
+    storeInfo = null;
+    if (state.store) {
+        storeInfo = storeIndex.find(s => s.id === state.store) || null;
+        try {
+            const response = await fetch(`${STORES_PATH}${encodeURIComponent(state.store)}.json`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            storeProducts = new Set((await response.json()).products);
+        } catch (error) {
+            console.error('Could not load store:', error);
+            state.store = '';
+            $('store').value = '';
+        }
+    }
+    renderStoreNote();
+}
+
+function renderStoreNote() {
+    const note = $('store-note');
+    if (!storeProducts || !storeInfo) {
+        note.textContent = '';
+        return;
+    }
+    const when = new Intl.DateTimeFormat('sv-SE', {
+        day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm',
+    }).format(new Date(storeInfo.fetchedAt));
+    note.textContent = `Butikens sortiment, hämtat ${when}`;
+}
+
 async function fetchData() {
     try {
         const response = await fetch(DATA_FILE_PATH);
@@ -278,7 +347,9 @@ async function fetchData() {
 
         showLastUpdated(data.generatedAt);
         fillCategories();
-        stateToControls(); // again, now that the category options exist
+        await loadStoreIndex();
+        stateToControls(); // again, now that the category and store options exist
+        await loadStore();
         update({ pushUrl: false });
     } catch (error) {
         console.error('Could not fetch products:', error);
@@ -287,8 +358,10 @@ async function fetchData() {
 }
 
 let searchTimeout = null;
-function onControlChange(event) {
+async function onControlChange(event) {
+    const storeBefore = state.store;
     controlsToState();
+    if (state.store !== storeBefore) await loadStore();
     clearTimeout(searchTimeout);
     // Typing waits until you pause; everything else updates at once.
     if (event.type === 'input' && event.target.type !== 'checkbox') {
@@ -317,17 +390,19 @@ for (const th of document.querySelectorAll('th[data-sort]')) {
     });
 }
 
-$('reset').addEventListener('click', () => {
+$('reset').addEventListener('click', async () => {
     state = { ...DEFAULTS };
     stateToControls();
+    await loadStore();
     update();
 });
 
 $('show-more').addEventListener('click', appendRows);
 
-window.addEventListener('popstate', () => {
+window.addEventListener('popstate', async () => {
     state = readStateFromUrl();
     stateToControls();
+    await loadStore();
     update({ pushUrl: false });
 });
 

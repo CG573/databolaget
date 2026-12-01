@@ -81,6 +81,18 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
 - [ ] Check the first nightly run creates the `data` branch, and that drops appear after a price change.
 - [x] Rewrite `README.md`; the GitLab Pages template is still there.
 
+## 5. Store availability (done 2026-12-01)
+
+- [x] Find how the site filters by store: the same search API with
+      `storeId=<id>&isInStoreAssortmentSearch=true`; `v1/site/stores` lists all 455 stores.
+- [x] `scripts/fetch_stores.py`: per-store product lists on the `data` branch, Luleå's
+      three nightly plus a rotating seventh of all stores (every store weekly).
+- [x] "Butik" picker on the page, Luleå's stores first, saved in the URL as `butik`.
+      Checked against systembolaget.se: Storgatan 61 + Öl = 353 on both.
+- [ ] Check after a week that every store has a list (the picker shows "inga data än" until then).
+- [ ] Stock counts per store aren't in the search API; the site gets "N st i butiken"
+      from somewhere else. Find it if "in stock now" matters more than "carried".
+
 ## Future: sister project "Systembolaget: Xpanded" (Firefox extension)
 
 Start once Databolaget is working well. A separate repo, a WebExtension for

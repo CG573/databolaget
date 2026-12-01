@@ -3,8 +3,11 @@
 Find the most alcohol per krona at Systembolaget. I don't trust
 alkolist.github.io, so I made my own.
 
+**https://cg573.github.io/databolaget/**
+
 The site lists Systembolaget's whole assortment (about 28,000 products) and
 sorts it by **APK**: millilitres of pure alcohol per krona.
+Pick a store to see only what it carries.
 
 ```
 APK = volume (ml) × alcohol (%) / 100 / price (kr)
@@ -34,6 +37,12 @@ GitHub Actions (nightly, 03:00 UTC)
   (after checking it's complete), so page changes go out in about a minute.
 - Price history is kept on the `data` branch (`price_history.json`, changes
   only). Products that got cheaper in the last 30 days get a "Sänkt pris" badge.
+- **`scripts/fetch_stores.py`** records which products each store carries
+  (`stores/<id>.json` on the `data` branch, plus `stores/index.json` for the
+  picker). The stores in `NIGHTLY_STORES` in the workflow (Luleå's three) are
+  fetched every night. All 455 stores would take about 5.5 hours, so each night
+  also fetches a rotating seventh of them, and every store is refreshed weekly.
+  This shows whether a store carries a product, not how many it has in stock.
 
 ### API quirks the fetcher works around
 
@@ -63,6 +72,9 @@ up with less than 99.9% of the products the API reports.
 ```sh
 # Fetch the data (about 12 minutes)
 SB_API_KEY=... python scripts/fetch_products.py
+
+# Fetch some stores' product lists (about a minute per store)
+SB_API_KEY=... python scripts/fetch_stores.py --stores 2501,2503,2520
 
 # Just check that the key works
 SB_API_KEY=... python scripts/fetch_products.py --count-only
