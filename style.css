@@ -268,3 +268,13 @@ button:hover {
     grid-column: 1 / -1;
   }
 }
+
+.badge.drop {
+  background: #fde2e2;
+  color: #b3261e;
+}
+
+.was {
+  color: #999;
+  font-size: 0.85em;
+}

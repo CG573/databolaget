@@ -14,12 +14,13 @@ const DEFAULTS = {
     hideOrder: false,
     hideOos: true,
     deposit: true,
+    dropsOnly: false,
     sort: 'apk',
     dir: 'desc',
 };
 const URL_KEYS = {
     q: 'q', cat: 'kategori', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
-    hideOrder: 'dolj-ordervaror', hideOos: 'dolj-slutsalda', deposit: 'pant',
+    hideOrder: 'dolj-ordervaror', hideOos: 'dolj-slutsalda', deposit: 'pant', dropsOnly: 'sankta',
     sort: 'sortera', dir: 'ordning',
 };
 // The direction a column sorts in when you first click it.
@@ -65,6 +66,7 @@ function writeStateToUrl() {
 const CONTROLS = {
     q: 'search', cat: 'category', maxPrice: 'max-price', maxVol: 'max-volume', minAbv: 'min-abv',
     hideOrder: 'hide-order', hideOos: 'hide-out-of-stock', deposit: 'with-deposit',
+    dropsOnly: 'drops-only',
 };
 
 function stateToControls() {
@@ -105,7 +107,8 @@ function filteredProducts() {
         (maxVol === null || p.vol <= maxVol) &&
         (minAbv === null || p.abv >= minAbv) &&
         (!state.hideOrder || p.assortment !== 'BS') &&
-        (!state.hideOos || !p.outOfStock)
+        (!state.hideOos || !p.outOfStock) &&
+        (!state.dropsOnly || p.drop)
     );
 }
 
@@ -171,6 +174,7 @@ function appendRows() {
         nameCell.textContent = p.name;
         if (p.outOfStock) nameCell.append(badge('Slutsåld'));
         if (p.assortment === 'BS') nameCell.append(badge('Ordervara'));
+        if (p.drop) nameCell.append(badge('Sänkt pris', 'drop'));
 
         nameCell.className = 'name';
 
@@ -193,6 +197,13 @@ function appendRows() {
             cell.textContent = text;
         }
         row.cells[row.cells.length - 1].classList.add('apk');
+        if (p.drop) {
+            const was = document.createElement('s');
+            was.className = 'was';
+            was.title = `Sänkt ${p.drop.since}`;
+            was.textContent = `${fmtNumber(p.drop.was + (state.deposit ? p.deposit || 0 : 0), 2)} kr`;
+            row.cells[row.cells.length - 2].prepend(was, ' ');
+        }
 
         const link = document.createElement('a');
         link.href = `https://www.systembolaget.se/${p.nr}`;
@@ -206,9 +217,9 @@ function appendRows() {
     updateShowMore();
 }
 
-function badge(text) {
+function badge(text, kind) {
     const el = document.createElement('span');
-    el.className = 'badge';
+    el.className = kind ? `badge ${kind}` : 'badge';
     el.textContent = text;
     return el;
 }

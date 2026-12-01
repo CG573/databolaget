@@ -70,9 +70,13 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
 
 ## 4. Polish
 
-- [ ] Mobile-first card layout for small screens.
-- [ ] Price history (`price_history.csv`) and a "price dropped" badge.
-- [ ] Rewrite `README.md`; the GitLab Pages template is still there.
+- [ ] Restyle as a mix of systembolaget.se and Datasektionen at LTU (no logos or copied assets).
+
+- [x] Card layout for phones (under 700 px), with the column headers as sort buttons.
+- [x] Price history (`price_history.json` on the `data` branch, changes only) and a
+      "Sänkt pris" badge for drops in the last 30 days, plus a "Bara sänkta priser" filter.
+- [ ] Check the first nightly run creates the `data` branch, and that drops appear after a price change.
+- [x] Rewrite `README.md`; the GitLab Pages template is still there.
 
 ## Future: sister project "Systembolaget: Xpanded" (Firefox extension)
 

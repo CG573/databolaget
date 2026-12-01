@@ -33,6 +33,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    permissions:
+      contents: write # to commit the price history to the data branch
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -45,6 +47,37 @@ jobs:
         env:
           SB_API_KEY: ${{ secrets.SB_API_KEY }}
         run: python -u scripts/fetch_products.py --out _site/data/products.json
+
+      # The price history lives on its own `data` branch, so master never
+      # gets bot commits but every version of the history is kept.
+      - name: Check out price history
+        run: |
+          git config --global user.name "databolaget-bot"
+          git config --global user.email "databolaget-bot@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin data > /dev/null; then
+            git fetch --depth=1 origin data
+            git worktree add history FETCH_HEAD
+          else
+            echo "No data branch yet; starting a new history."
+            git worktree add --orphan -b data history
+          fi
+
+      - name: Update price history
+        run: >
+          python scripts/update_price_history.py
+          --products _site/data/products.json
+          --history history/price_history.json
+
+      - name: Save price history
+        working-directory: history
+        run: |
+          git add price_history.json
+          if git diff --cached --quiet; then
+            echo "No price changes."
+          else
+            git commit -q -m "Updated price history."
+            git push origin HEAD:refs/heads/data
+          fi
 
       - name: Assemble site
         run: cp index.html script.js style.css _site/
