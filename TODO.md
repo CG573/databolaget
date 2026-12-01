@@ -1,10 +1,10 @@
 # TODO
 
-## 1. Fetcher (in progress)
+## 1. Fetcher (done 2026-12-01)
 
 - [x] Write `scripts/fetch_products.py`: plain stdlib Python calling the search
       API directly, with no CLI dependency.
-- [x] Split the price range in half until each slice is under the ~10k result
+- [x] Split the price range in half until each slice is under the 9,990 result
       cap, page through each slice and deduplicate by `productNumber`.
 - [x] Fail loudly when the price filter stops working, when one price has too
       many products to split, or when fewer than 20k products come back.
@@ -12,7 +12,7 @@
       `apk` and `apkDeposit`.
 - [x] Unit tests with a fake API that enforces the cap (`python -m unittest discover -s tests`).
 - [x] **Get a working API key** and run `SB_API_KEY=... python scripts/fetch_products.py --count-only` (27,830).
-- [ ] Confirm the API assumptions against a real response and fix the script where they're wrong:
+- [x] Confirm the API assumptions against a real response and fix the script where they're wrong:
   - [x] endpoint `api-extern.systembolaget.se/sb-api-ecommerce/v2/productsearch/search`
         (seen from the site on 2026-12-01; it was v1 when the old CLI was written)
   - [x] `price.min` / `price.max` filter parameter names, `page` and `size=30`
@@ -22,15 +22,18 @@
   - [x] no stable sort: products with tied sort values swap between pages, so
         one pass repeats some and skips others. Fixed with a second pass in the
         opposite order (name ascending + descending, then price if still short).
-  - [ ] the real result cap (still assumed to be ~10k; slices stay under 9k)
+  - [x] result cap: 333 pages of 30 = 9,990 per query (exactly the old file's count);
+        slices stay under 9,000
 - [x] Speed up the run: pages within a pass are fetched concurrently
       (`--workers`, default 4). 3.3x faster on a real 669-product slice, same products.
 - [x] Time a full run with 4 workers: 712 s (about 12 min). Big slices need 2-3 passes.
 - [x] Do a full run: 27,830 of 27,830 unique products, 7.2 MB, 712 s with 4 workers (2026-12-01).
-- [ ] Spot-check 10 products (price, volume, ABV) against the website.
-- [ ] Decide on product links. Building slugs was unreliable, so check whether
-      the API returns a URL, or find a stable link by product number.
-- [ ] Decide whether to keep out-of-stock and order-only (`BS`) products in the file or only filter them in the UI.
+- [x] Spot-check 10 products against their pages on the website: price, price with
+      deposit, volume, ABV and deposit all match on 10 of 10.
+- [x] Product links: the API has no URL, but `https://www.systembolaget.se/<productNumber>`
+      redirects to the product page (and 404s for unknown numbers). The page builds it.
+- [x] Keep out-of-stock and order-only (`BS`) products in the file (it's only
+      7.2 MB) and filter them in the UI.
 
 ## 2. Workflow and deploy
 
@@ -44,21 +47,22 @@
 - [x] Add `permissions: pages: write, id-token: write` (deploy job only).
 - [x] A failed fetch fails the job and nothing is deployed, so the live site keeps yesterday's data.
 - [x] Run tests on pull requests (tests only, no fetch or deploy).
-- [ ] Don't push the workflow before step 3's data loading: it deploys
-      `data/products.json`, and the current page still reads `products_with_apk.json`.
+- [x] Don't push the workflow before step 3's data loading (the page now reads `data/products.json`).
 - [ ] A push to master also refetches (~10 min). Fine for now; if it gets
       annoying, deploy code-only pushes with the last good data instead.
 - [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
 
 ## 3. Frontend
 
-- [ ] Load `data/products.json` (new shape: `{generatedAt, count, products}`) and remove the GitHub API call for "Senast uppdaterad".
-- [ ] Remove the duplicate `fetchData()` call.
-- [ ] Render only the top ~200 rows, with a "visa fler" (show more) button, or use a virtualized list.
-- [ ] Precompute a lowercase search string for each product at load time.
+- [x] Load `data/products.json` (new shape: `{generatedAt, count, products}`) and remove the GitHub API call for "Senast uppdaterad".
+- [x] Remove the duplicate `fetchData()` call.
+- [x] Render only the top ~200 rows, with a "visa fler" (show more) button, or use a virtualized list.
+- [x] Precompute a lowercase search string for each product at load time.
 - [ ] Filters: category, max price, max volume, minimum ABV, "dölj ordervaror" (hide order items), "dölj slutsålda" (hide out of stock).
 - [ ] Fix "Inga ordervaror" to mean `assortment !== 'BS'`.
 - [ ] Toggle for APK with or without deposit (pant).
+      The site's shelf price includes the deposit (`priceInclVat`), so the
+      price with deposit is probably the better default.
 - [ ] Show APK 0 as `0.00`, not `-`.
 - [ ] Clickable column headers for sorting.
 - [ ] Keep filter and sort state in the URL query string.

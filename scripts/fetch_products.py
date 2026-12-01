@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch Systembolaget's full assortment and write a slim JSON file for the site.
 
-The search API caps every query at roughly 10k results, so a single query
+The search API caps every query at 9,990 results, so a single query
 silently truncates the assortment. We work around that by splitting the price
 range in half until every slice is under the cap, paging through each slice and
 deduplicating by product number.
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 API_URL = "https://api-extern.systembolaget.se/sb-api-ecommerce/v2/productsearch/search"
 PAGE_SIZE = 30
-RESULT_CAP = 10_000          # results the API returns for one query, at most
+RESULT_CAP = 9_990           # results one query can page through (333 pages of 30)
 SLICE_TARGET = 9_000         # keep slices comfortably under the cap
 # The price filter only accepts whole kronor; a decimal bound (even "10.0") is
 # silently ignored. Both bounds are inclusive.
