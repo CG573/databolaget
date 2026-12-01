@@ -51,7 +51,7 @@
 - [x] Pushes that only change the page reuse the live data (checked by
       `scripts/check_products.py`) and deploy in about a minute; nightly runs and
       pushes touching `scripts/` or `.github/` refetch.
-- [ ] Choose one host (GitHub Pages or LTU GitLab) and mirror the other, or drop it.
+- [x] Choose one host: GitHub only. The LTU GitLab remote was dropped on 2026-12-01.
 
 ## 3. Frontend (done 2026-12-01)
 
