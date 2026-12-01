@@ -42,7 +42,13 @@ GitHub Actions (nightly, 03:00 UTC)
   picker). The stores in `NIGHTLY_STORES` in the workflow (Luleå's three) are
   fetched every night. All 455 stores would take about 5.5 hours, so each night
   also fetches a rotating seventh of them, and every store is refreshed weekly.
-  This shows whether a store carries a product, not how many it has in stock.
+- **`scripts/fetch_stock.py`** records how many of each product a store has
+  (`stores/<id>.stock.json`). The stock API takes one product per request, so
+  it fetches every product in the `NIGHTLY_STORES` and the top 100 by APK in
+  every other store, about 52,000 requests. It runs in the background of the
+  nightly job while the products and store lists are fetched, and uses the
+  previous night's data to pick products. The counts are from the night, not
+  live; the API only allows browser calls from systembolaget.se itself.
 
 ### API quirks the fetcher works around
 
@@ -75,6 +81,10 @@ SB_API_KEY=... python scripts/fetch_products.py
 
 # Fetch some stores' product lists (about a minute per store)
 SB_API_KEY=... python scripts/fetch_stores.py --stores 2501,2503,2520
+
+# Fetch stock counts for those stores (needs both of the above)
+SB_API_KEY=... python scripts/fetch_stock.py --products data/products.json \
+    --stores-dir data/stores --full 2501,2503,2520 --top 0 --out-dir data/stores
 
 # Just check that the key works
 SB_API_KEY=... python scripts/fetch_products.py --count-only

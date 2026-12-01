@@ -92,8 +92,13 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
 - [x] "Butik" picker on the page, Luleå's stores first, saved in the URL as `butik`.
       Checked against systembolaget.se: Storgatan 61 + Öl = 353 on both.
 - [ ] Check after a week that every store has a list (the picker shows "inga data än" until then).
-- [ ] Stock counts per store aren't in the search API; the site gets "N st i butiken"
-      from somewhere else. Find it if "in stock now" matters more than "carried".
+- [x] Stock counts: the site gets "N st i butiken" from
+      `v1/stockbalance/store/<storeId>/<productId>/`, one product per request and only
+      callable from systembolaget.se in a browser (CORS), so it's fetched nightly instead:
+      every product in Luleå's three stores, each other store's top 100 by APK
+      (`scripts/fetch_stock.py`, about 52,000 requests, in the background of the nightly run).
+- [ ] Check after the first nightly run how long the stock fetch takes, and that
+      the counts match systembolaget.se.
 
 ## Future: sister project "Systembolaget: Xpanded" (Firefox extension)
 
@@ -104,6 +109,9 @@ systembolaget.se, with every feature toggleable from the extension popup.
 - [ ] Toggle: hide anything not from an EU country.
 - [ ] Toggle: replace "kr/l" with APK on product cards and product pages.
 - [ ] Sort and filter by APK natively on the site's own search pages.
+- [ ] Maybe: show "N st i butiken" right in search results. The stock endpoint
+      (`v1/stockbalance/store/<storeId>/<productId>/`) allows calls from systembolaget.se,
+      so the extension can use it live, unlike Databolaget.
 - [ ] Open questions:
   - [ ] Hide products in the DOM, or rewrite the site's
         `productsearch/search` responses? Rewriting gives correct pages and
