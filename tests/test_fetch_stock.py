@@ -108,6 +108,21 @@ class MainTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir.name, "out", "9999.stock.json")))
         self.assertEqual(len(client.calls), 13)
 
+    def test_full_stores_then_oldest_counts_first(self):
+        stores = os.path.join(self.dir.name, "stores")
+        ids = ["0102", "0103", "0104", "2501"]
+        with open(os.path.join(stores, "index.json"), "w") as f:
+            json.dump([{"id": s, "count": 1} for s in ids], f)
+        for s in ids:
+            with open(os.path.join(stores, f"{s}.json"), "w") as f:
+                json.dump({"products": ["1"]}, f)
+        for s, day in (("0102", 28), ("0103", 12), ("2501", 29)):  # 0104 has no counts yet
+            with open(os.path.join(stores, f"{s}.stock.json"), "w") as f:
+                json.dump({"fetchedAt": f"2026-12-{day}T03:00:00+00:00"}, f)
+        client = StockClient()
+        self.run_main(client, "--full", "2501", "--top", "1", "--workers", "1")
+        self.assertEqual([url.split("/")[3] for url in client.calls], ["2501", "0104", "0103", "0102"])
+
     def test_refused_key_stops_the_run(self):
         with self.assertRaises(SystemExit):
             self.run_main(StockClient(refuse=True), "--full", "2501")

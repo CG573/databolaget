@@ -10,6 +10,9 @@ Reads the product file (for APK and the internal product ids the stock API
 wants) and the store lists from fetch_stores.py. Writes
 <out-dir>/<storeId>.stock.json as {id, fetchedAt, full, stock: {nr: count}}.
 A store that fails keeps no stock file this run rather than a partial one.
+Each file is written as soon as its store is done, and the stores with the
+oldest counts go first, so the run can be cut short without losing anything
+and the stores it didn't reach are first in line the next night.
 """
 
 import argparse
@@ -20,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from fetch_products import WORKERS, ApiError, Client
+from fetch_stores import fetched_at
 
 STOCK_URL = "v1/stockbalance/store/{store}/{product}/"
 # A store's counts are dropped if more than this share of its lookups fail.
@@ -94,8 +98,9 @@ def main(argv=None):
     with open(os.path.join(args.stores_dir, "index.json"), encoding="utf-8") as f:
         store_ids = [s["id"] for s in json.load(f) if s.get("count") is not None]
     full = {s.strip() for s in args.full.split(",") if s.strip()}
-    # The full stores first, so they're done even if the run is cut short.
-    store_ids.sort(key=lambda s: s not in full)
+    # The full stores first, then the oldest counts (see the top of the file).
+    store_ids.sort(key=lambda s: (
+        s not in full, fetched_at(os.path.join(args.stores_dir, f"{s}.stock.json")), s))
 
     jobs = []
     for store_id in store_ids:
