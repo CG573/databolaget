@@ -11,6 +11,7 @@ const EU_COUNTRIES = new Set([
     'Spanien', 'Sverige', 'Tjeckien', 'Tyskland', 'Ungern', 'Österrike', 'EU',
 ]);
 const SEARCH_DELAY_MS = 300;
+const MAX_STORES = 4; // more columns than this don't fit the table
 const ROWS_PER_PAGE = 200; // rendering all ~28k rows takes seconds
 
 // Every filter and the sort live here, and are mirrored in the URL so a
@@ -20,6 +21,8 @@ const DEFAULTS = {
     q: '',
     cat: '',
     store: '',
+    compare: '', // ids of the stores compared with `store`, comma-separated
+    view: '', // when comparing: 'alla', 'skillnad', or the id of the only store to have it
     maxPrice: '',
     maxVol: '',
     minAbv: '',
@@ -33,7 +36,7 @@ const DEFAULTS = {
     dir: 'desc',
 };
 const URL_KEYS = {
-    q: 'q', cat: 'kategori', store: 'butik', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
+    q: 'q', cat: 'kategori', store: 'butik', compare: 'jamfor', view: 'visa', maxPrice: 'maxpris', maxVol: 'maxvolym', minAbv: 'minalkohol',
     hideOrder: 'dolj-ordervaror', hideUs: 'dolj-usa', euOnly: 'bara-eu', hideOos: 'dolj-slutsalda', deposit: 'pant', dropsOnly: 'sankta',
     sort: 'sortera', dir: 'ordning',
 };
@@ -41,9 +44,10 @@ const URL_KEYS = {
 const FIRST_DIR = { name: 'asc', category: 'asc', vol: 'desc', abv: 'desc', price: 'asc', apk: 'desc' };
 
 let state = { ...DEFAULTS };
-let storeProducts = null; // Set of product numbers in the chosen store
-let storeInfo = null;
-let storeStock = null; // {full, fetchedAt, stock: {nr: count}} for the chosen store, if fetched
+// The chosen stores, more than one when comparing: {id, info, products, stock}.
+// `products` is a Set of product numbers, `stock` is {full, fetchedAt,
+// stock: {nr: count}} or null if not fetched.
+let stores = [];
 let allProducts = [];
 let currentProducts = [];
 let shownRows = 0;
@@ -116,6 +120,21 @@ function parseLimit(value) {
     return Number.isFinite(n) ? n : null;
 }
 
+const comparing = () => stores.length > 1;
+const carries = (store, p) => store.products.has(p.nr);
+const stockCount = (store, p) => store.stock?.stock[p.nr];
+// Carried and not known to be sold out. Most counts aren't fetched, so a
+// product without one is taken to be there.
+const has = (store, p) => carries(store, p) && stockCount(store, p) !== 0;
+
+function matchesView(p, view) {
+    if (!view) return true;
+    const holders = stores.filter(s => has(s, p));
+    if (view === 'alla') return holders.length === stores.length;
+    if (view === 'skillnad') return holders.length > 0 && holders.length < stores.length;
+    return holders.length === 1 && holders[0].id === view;
+}
+
 function filteredProducts() {
     const q = state.q.toLowerCase();
     const maxPrice = parseLimit(state.maxPrice);
@@ -125,14 +144,14 @@ function filteredProducts() {
     return allProducts.filter(p =>
         (!q || p.searchText.includes(q)) &&
         (!state.cat || p.cat1 === state.cat) &&
-        (!storeProducts || storeProducts.has(p.nr)) &&
+        (!stores.length || stores.some(s => carries(s, p))) &&
         (maxPrice === null || price(p) <= maxPrice) &&
         (maxVol === null || p.vol <= maxVol) &&
         (minAbv === null || p.abv >= minAbv) &&
         (!state.hideOrder || p.assortment !== 'BS') &&
         (!state.hideUs || p.country !== 'USA') &&
         (!state.euOnly || EU_COUNTRIES.has(p.country)) &&
-        (!state.hideOos || !(p.outOfStock || storeStock?.stock[p.nr] === 0)) &&
+        (!state.hideOos || !(p.outOfStock || (stores.length && !stores.some(s => has(s, p))))) &&
         (!state.dropsOnly || p.drop)
     );
 }
@@ -160,7 +179,9 @@ function sortProducts(products) {
 function update({ pushUrl = true } = {}) {
     if (pushUrl) writeStateToUrl();
     renderSortIndicators();
-    renderTable(sortProducts(filteredProducts()));
+    const products = filteredProducts();
+    renderComparison(products);
+    renderTable(sortProducts(comparing() ? products.filter(p => matchesView(p, state.view)) : products));
 }
 
 // ---- Rendering --------------------------------------------------------------
@@ -174,13 +195,89 @@ function renderSortIndicators() {
         state.deposit ? 'Pris inkl. pant (kr)' : 'Pris (kr)';
 }
 
+// The panel above the table: how many of the matching products each store
+// has, and buttons to show only the ones they share or differ on.
+function renderComparison(products) {
+    for (const th of document.querySelectorAll('th.at-store')) th.remove();
+    $('compare').hidden = !comparing();
+    if (!comparing()) return;
+
+    const linkHeader = document.querySelector('th.link');
+    $('compare-stores').replaceChildren(...stores.map(store => {
+        const name = shortName(store);
+        const th = document.createElement('th');
+        th.className = 'num at-store';
+        th.textContent = name;
+        linkHeader.before(th);
+
+        const item = document.createElement('li');
+        const title = document.createElement('strong');
+        title.textContent = name;
+        const count = document.createElement('span');
+        count.textContent = `${fmtNumber(products.filter(p => has(store, p)).length)} produkter`;
+        const note = document.createElement('span');
+        note.className = 'mono';
+        note.textContent = fetchedNote(store);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Ta bort';
+        remove.setAttribute('aria-label', `Ta bort ${name} från jämförelsen`);
+        remove.addEventListener('click', () => changeStores(chosenIds().filter(id => id !== store.id)));
+        item.append(title, count, note, remove);
+        return item;
+    }));
+
+    const views = [
+        ['', 'Alla'],
+        ['alla', stores.length === 2 ? 'Finns i båda' : 'Finns i alla'],
+        ['skillnad', 'Skiljer sig'],
+        ...stores.map(s => [s.id, `Bara ${shortName(s)}`]),
+    ];
+    $('compare-views').replaceChildren(...views.map(([view, label]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        const n = products.filter(p => matchesView(p, view)).length;
+        button.textContent = `${label} (${fmtNumber(n)})`;
+        button.setAttribute('aria-pressed', String(state.view === view));
+        button.addEventListener('click', () => {
+            const index = views.findIndex(([v]) => v === view);
+            state.view = view;
+            update();
+            $('compare-views').children[index]?.focus(); // the buttons were just replaced
+        });
+        return button;
+    }));
+
+    $('compare-hint').textContent = stores.every(s => s.stock?.full) ? ''
+        : '"Finns" betyder att varan ingår i butikens sortiment men att antalet inte är hämtat, så den kan vara slut.';
+}
+
+function storeCell(store, p) {
+    const cell = document.createElement('td');
+    cell.className = 'num at-store';
+    cell.dataset.label = shortName(store);
+    const count = stockCount(store, p);
+    if (!carries(store, p)) {
+        cell.textContent = '–';
+        cell.title = 'Ingår inte i butikens sortiment';
+        cell.classList.add('missing');
+    } else if (count === 0) {
+        cell.textContent = 'Slut';
+        cell.classList.add('none');
+    } else {
+        cell.textContent = count > 0 ? `${fmtNumber(count)} st` : 'Finns';
+    }
+    return cell;
+}
+
 function renderTable(products) {
     tableBody.innerHTML = '';
     currentProducts = products;
     shownRows = 0;
 
     if (products.length === 0) {
-        tableBody.innerHTML = '<tr><td colspan="7">Inga produkter matchar.</td></tr>';
+        const columns = 7 + (comparing() ? stores.length : 0);
+        tableBody.innerHTML = `<tr><td colspan="${columns}">Inga produkter matchar.</td></tr>`;
         updateShowMore();
         return;
     }
@@ -200,7 +297,8 @@ function appendRows() {
         if (p.outOfStock) nameCell.append(badge('Slutsåld'));
         if (p.assortment === 'BS') nameCell.append(badge('Ordervara'));
         if (p.drop) nameCell.append(badge('Sänkt pris', 'drop'));
-        const stock = storeStock?.stock[p.nr];
+        // When comparing, each store has its own column instead.
+        const stock = stores.length === 1 ? stockCount(stores[0], p) : undefined;
         if (stock > 0) nameCell.append(badge(`${fmtNumber(stock)} st`, 'stock'));
         else if (stock === 0 && !p.outOfStock) nameCell.append(badge('Slut i butiken', 'stock none'));
 
@@ -233,6 +331,8 @@ function appendRows() {
             was.textContent = fmtPrice(p.drop.was + (state.deposit ? p.deposit || 0 : 0));
             row.cells[row.cells.length - 2].prepend(was, ' ');
         }
+
+        if (comparing()) row.append(...stores.map(s => storeCell(s, p)));
 
         const link = document.createElement('a');
         link.href = `https://www.systembolaget.se/${p.nr}`;
@@ -290,6 +390,7 @@ async function loadStoreIndex() {
     } catch (error) {
         console.warn('No store lists available:', error);
         $('store-control').hidden = true;
+        $('compare-control').hidden = true;
         return;
     }
     const select = $('store');
@@ -308,40 +409,83 @@ async function loadStoreIndex() {
             const label = s.name === s.address ? `${s.city}, ${s.name}` : `${s.city}, ${s.name} (${s.address})`;
             const option = new Option(s.count == null ? `${label} – inga data än` : label, s.id);
             option.disabled = s.count == null;
+            if (option.disabled) option.dataset.empty = '1';
             optgroup.append(option);
         }
         select.append(optgroup);
     }
+    $('compare-add').append(new Option('', ''), ...[...select.querySelectorAll('optgroup')].map(g => g.cloneNode(true)));
 }
 
-async function loadStore() {
-    storeProducts = null;
-    storeInfo = null;
-    storeStock = null;
-    if (state.store) {
-        storeInfo = storeIndex.find(s => s.id === state.store) || null;
-        const id = encodeURIComponent(state.store);
-        try {
-            const response = await fetch(`${STORES_PATH}${id}.json`);
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            storeProducts = new Set((await response.json()).products);
-        } catch (error) {
-            console.error('Could not load store:', error);
-            state.store = '';
-            $('store').value = '';
-        }
-        // Stock counts are optional: most stores only have them for their
-        // best products by APK, and a new store has none yet.
-        if (storeProducts) {
-            try {
-                const response = await fetch(`${STORES_PATH}${id}.stock.json`);
-                if (response.ok) storeStock = await response.json();
-            } catch (error) {
-                console.warn('No stock counts for store:', error);
-            }
-        }
+// Every chosen store: the one in the "Butik" picker, then those compared with it.
+const compareIds = () => state.compare.split(',').filter(Boolean);
+const chosenIds = () => [...new Set([state.store, ...compareIds()].filter(Boolean))].slice(0, MAX_STORES);
+
+function setChosenIds(ids) {
+    state.store = ids[0] || '';
+    state.compare = ids.slice(1).join(',');
+    // "Bara <store>" and the other views only make sense for the stores compared.
+    const views = ids.length > 1 ? ['alla', 'skillnad', ...ids] : [];
+    if (!views.includes(state.view)) state.view = '';
+}
+
+const storeCache = new Map(); // id -> loaded store, so adding one doesn't refetch the rest
+
+async function fetchStore(id) {
+    if (storeCache.has(id)) return storeCache.get(id);
+    const path = `${STORES_PATH}${encodeURIComponent(id)}`;
+    const store = { id, info: storeIndex.find(s => s.id === id) || null, products: null, stock: null };
+    try {
+        const response = await fetch(`${path}.json`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        store.products = new Set((await response.json()).products);
+    } catch (error) {
+        console.error('Could not load store:', error);
+        return null;
     }
+    // Stock counts are optional: most stores only have them for their
+    // best products by APK, and a new store has none yet.
+    try {
+        const response = await fetch(`${path}.stock.json`);
+        if (response.ok) store.stock = await response.json();
+    } catch (error) {
+        console.warn('No stock counts for store:', error);
+    }
+    storeCache.set(id, store);
+    return store;
+}
+
+async function loadStores() {
+    const ids = chosenIds();
+    const loaded = (await Promise.all(ids.map(fetchStore))).filter(Boolean);
+    // The choice changed while loading; the newer call takes care of it.
+    if (chosenIds().join() !== ids.join()) return;
+    stores = loaded;
+    setChosenIds(stores.map(s => s.id));
+    renderStoreControls();
+}
+
+function renderStoreControls() {
+    $('store').value = state.store;
     renderStoreNote();
+
+    const ids = chosenIds();
+    const add = $('compare-add');
+    add.disabled = !ids.length || ids.length >= MAX_STORES;
+    add.options[0].textContent = !ids.length ? 'Välj en butik först'
+        : ids.length >= MAX_STORES ? `Högst ${MAX_STORES} butiker` : 'Lägg till butik';
+    for (const option of add.options) {
+        if (option.value) option.disabled = ids.includes(option.value) || !!option.dataset.empty;
+    }
+    add.value = '';
+}
+
+// Most stores are named by their address, where the city says more, unless
+// another store in the same city is also being compared.
+function shortName({ id, info }) {
+    if (!info) return id;
+    const sameCity = stores.some(s => s.id !== id && s.info?.city === info.city);
+    return info.name === info.address && !sameCity ? info.city : info.name;
 }
 
 function fmtDate(iso, withTime = false) {
@@ -351,18 +495,19 @@ function fmtDate(iso, withTime = false) {
     }).format(new Date(iso));
 }
 
+function fetchedNote({ info, stock }) {
+    if (!info) return '';
+    const parts = [`sortiment ${fmtDate(info.fetchedAt)}`];
+    if (stock) {
+        const scope = stock.full ? 'lager' : 'lager för topp 100 APK';
+        parts.push(`${scope} ${fmtDate(stock.fetchedAt, true)}`);
+    }
+    return `Hämtat: ${parts.join(', ')}`;
+}
+
 function renderStoreNote() {
-    const note = $('store-note');
-    if (!storeProducts || !storeInfo) {
-        note.textContent = '';
-        return;
-    }
-    const parts = [`sortiment ${fmtDate(storeInfo.fetchedAt)}`];
-    if (storeStock) {
-        const scope = storeStock.full ? 'lager' : 'lager för topp 100 APK';
-        parts.push(`${scope} ${fmtDate(storeStock.fetchedAt, true)}`);
-    }
-    note.textContent = `Hämtat: ${parts.join(', ')}`;
+    // When comparing, the note is shown per store in the comparison instead.
+    $('store-note').textContent = stores.length === 1 ? fetchedNote(stores[0]) : '';
 }
 
 async function fetchData() {
@@ -388,7 +533,7 @@ async function fetchData() {
         fillCategories();
         await loadStoreIndex();
         stateToControls(); // again, now that the category and store options exist
-        await loadStore();
+        await loadStores();
         update({ pushUrl: false });
     } catch (error) {
         console.error('Could not fetch products:', error);
@@ -400,7 +545,11 @@ let searchTimeout = null;
 async function onControlChange(event) {
     const storeBefore = state.store;
     controlsToState();
-    if (state.store !== storeBefore) await loadStore();
+    if (state.store !== storeBefore) {
+        // "Alla butiker" ends the comparison too.
+        setChosenIds(state.store ? chosenIds() : []);
+        await loadStores();
+    }
     clearTimeout(searchTimeout);
     // Typing waits until you pause; everything else updates at once.
     if (event.type === 'input' && event.target.type !== 'checkbox') {
@@ -409,6 +558,14 @@ async function onControlChange(event) {
         update();
     }
 }
+
+async function changeStores(ids) {
+    setChosenIds(ids);
+    await loadStores();
+    update();
+}
+
+$('compare-add').addEventListener('change', event => changeStores([...chosenIds(), event.target.value]));
 
 for (const id of Object.values(CONTROLS)) {
     const el = $(id);
@@ -432,7 +589,7 @@ for (const th of document.querySelectorAll('th[data-sort]')) {
 $('reset').addEventListener('click', async () => {
     state = { ...DEFAULTS };
     stateToControls();
-    await loadStore();
+    await loadStores();
     update();
 });
 
@@ -441,7 +598,7 @@ $('show-more').addEventListener('click', appendRows);
 window.addEventListener('popstate', async () => {
     state = readStateFromUrl();
     stateToControls();
-    await loadStore();
+    await loadStores();
     update({ pushUrl: false });
 });
 

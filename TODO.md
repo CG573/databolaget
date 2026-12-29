@@ -91,6 +91,9 @@ Out-of-stock products are hidden by default; order items are shown with a badge.
       three nightly plus a rotating seventh of all stores (every store weekly).
 - [x] "Butik" picker on the page, Luleå's stores first, saved in the URL as `butik`.
       Checked against systembolaget.se: Storgatan 61 + Öl = 353 on both.
+- [x] Compare up to four stores ("Jämför med", saved in the URL as `jamfor` and `visa`):
+      a stock column per store, and buttons for what they share, where they differ and
+      what only one has. Products without a fetched count show "Finns" and count as in stock.
 - [ ] Check after a week that every store has a list (the picker shows "inga data än" until then).
 - [x] Stock counts: the site gets "N st i butiken" from
       `v1/stockbalance/store/<storeId>/<productId>/`, one product per request and only

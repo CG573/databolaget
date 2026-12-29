@@ -137,9 +137,13 @@ main {
   background: var(--card);
 }
 
-/* Two rows of three filters: search, category, store; then the limits. */
+/* Search and category, the two store pickers, then a row of three limits. */
 #controls > div {
   grid-column: span 2;
+}
+
+#controls > .wide {
+  grid-column: span 3;
 }
 
 #store-note {
@@ -202,7 +206,69 @@ button:hover {
   background: #f2c000;
 }
 
+/* ---- Store comparison ------------------------------------------------------ */
+
+#compare {
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  background: var(--card);
+  border-radius: 8px;
+}
+
+#compare-stores {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+#compare-stores li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+#compare-stores strong {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 1.25rem;
+}
+
+#compare-stores button {
+  margin-left: auto;
+}
+
+#compare button {
+  padding: 0.35rem 0.9rem;
+  font-size: 0.85rem;
+}
+
+#compare-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+#compare-views button[aria-pressed="true"] {
+  background: var(--yellow);
+  border-color: var(--yellow);
+}
+
+#compare-hint {
+  margin: 0.8rem 0 0;
+}
+
+#compare-hint:empty {
+  display: none;
+}
+
 /* ---- Results table -------------------------------------------------------- */
+
+.results {
+  overflow-x: auto; /* a comparison can be wider than a small window */
+}
 
 #result-count {
   margin: 0 0 0.6rem;
@@ -285,6 +351,24 @@ td.apk {
   font-weight: 800;
   font-size: 1.05rem;
   color: var(--red);
+}
+
+th.at-store {
+  white-space: normal;
+}
+
+td.at-store {
+  font-weight: 600;
+  color: var(--green);
+}
+
+td.at-store.none {
+  color: var(--red);
+}
+
+td.at-store.missing {
+  font-weight: 400;
+  color: var(--muted);
 }
 
 .was {
@@ -392,6 +476,10 @@ footer p {
     grid-column: span 1;
   }
 
+  #controls > .wide {
+    grid-column: span 1;
+  }
+
   #controls .search,
   #controls .store,
   #controls .checks {
@@ -432,7 +520,8 @@ footer p {
     box-shadow: none;
   }
 
-  th.link {
+  th.link,
+  th.at-store {
     display: none;
   }
 
@@ -503,6 +592,18 @@ footer p {
     grid-column: 3;
     grid-row: 4;
     font-size: 1.3rem;
+  }
+
+  /* One line per compared store, below the price. */
+  td.at-store {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    grid-column: 1 / -1;
+    grid-row: auto;
+    margin-top: 0;
+    padding-top: 0.3rem;
+    border-top: 1px solid var(--line);
   }
 
   /* Messages like "Inga produkter matchar." */

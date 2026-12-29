@@ -7,7 +7,9 @@ alkolist.github.io, so I made my own.
 
 The site lists Systembolaget's whole assortment (about 28,000 products) and
 sorts it by **APK**: millilitres of pure alcohol per krona.
-Pick a store to see only what it carries.
+Pick a store to see only what it carries, or up to four to compare: each gets a
+column with its stock, and you can show only what they share, where they differ,
+or what just one of them has.
 
 ```
 APK = volume (ml) × alcohol (%) / 100 / price (kr)
