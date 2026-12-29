@@ -43,13 +43,15 @@ GitHub Actions (nightly, 03:00 UTC)
   (`stores/<id>.json` on the `data` branch, plus `stores/index.json` for the
   picker). The stores in `NIGHTLY_STORES` in the workflow (Luleå's three) are
   fetched every night. All 455 stores would take about 5.5 hours, so each night
-  also fetches a rotating seventh of them, and every store is refreshed weekly.
+  also fetches the seventh of them with the oldest lists, and every store is
+  refreshed about once a week.
 - **`scripts/fetch_stock.py`** records how many of each product a store has
   (`stores/<id>.stock.json`). The stock API takes one product per request, so
   it fetches every product in the `NIGHTLY_STORES` and the top 100 by APK in
   every other store, about 52,000 requests. It runs in the background of the
   nightly job while the products and store lists are fetched, and uses the
-  previous night's data to pick products. The counts are from the night, not
+  previous night's data to pick products. It stops after 240 minutes; stores
+  it didn't reach go first the next night. The counts are from the night, not
   live; the API only allows browser calls from systembolaget.se itself.
 
 ### API quirks the fetcher works around

@@ -13,7 +13,7 @@ permissions:
 
 env:
   # Stores fetched every night and listed first on the page. Every other
-  # store is refreshed once a week by the nightly rotation.
+  # store is refreshed about once a week, oldest first.
   NIGHTLY_STORES: "2501,2503,2520" # Luleå: Storgatan 61, Storheden, Skutviken
 
 # Never run two deploys at once, but let a running one finish.
@@ -37,7 +37,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300 # the stock fetch stops itself after 240, see below
     permissions:
       contents: write # to commit the price history and store lists to the data branch
     steps:
@@ -93,10 +93,14 @@ jobs:
             git worktree add --orphan -b data history
           fi
 
-      # Stock counts take about 90 minutes of one-product-at-a-time requests,
+      # Stock counts take 2.5 to 3 hours of one-product-at-a-time requests,
       # so they run in the background while the products and store lists are
       # fetched. They use the live products and the store lists from the data
       # branch, both from the previous night. Only nightly and manual runs.
+      # `timeout` stops them after 240 minutes (status 124); finished stores
+      # are kept and the rest go first the next night. The `|| status=$?`
+      # matters: the shell runs with -e, so without it a failed fetch would
+      # never write stock.status and the job would wait until it timed out.
       - name: Start fetching stock counts
         id: stock
         if: steps.mode.outputs.fetch == 'true' && github.event_name != 'push'
@@ -112,7 +116,7 @@ jobs:
           fi
           cp -r history/stores stock-input
           ( status=0
-            python -u scripts/fetch_stock.py --products live-products.json \
+            timeout 240m python -u scripts/fetch_stock.py --products live-products.json \
               --stores-dir stock-input --full "$NIGHTLY_STORES" --top 100 --out-dir stock \
               || status=$?
             echo "$status" > stock.status ) > stock.log 2>&1 &
@@ -156,7 +160,12 @@ jobs:
           if ls stock/*.stock.json > /dev/null 2>&1; then
             cp stock/*.stock.json history/stores/
           fi
-          exit "$(cat stock.status)"
+          status=$(cat stock.status)
+          if [ "$status" = 124 ]; then
+            echo "::notice::The stock fetch ran out of time after $(ls stock/*.stock.json 2>/dev/null | wc -l) stores; the rest go first next time."
+            exit 0
+          fi
+          exit "$status"
 
       - name: Save data branch
         if: steps.mode.outputs.fetch == 'true'
