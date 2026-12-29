@@ -55,14 +55,31 @@ class FetchStoreTest(unittest.TestCase):
 
 
 class RotationTest(unittest.TestCase):
-    def test_seven_days_cover_every_store_once(self):
-        from datetime import date, timedelta
+    def save(self, out_dir, ids, day):
+        for s in ids:
+            fs.write_json(os.path.join(out_dir, f"{s}.json"),
+                          {"id": s, "fetchedAt": f"2026-12-{day:02d}T03:00:00+00:00", "products": []})
+
+    def test_seven_runs_cover_every_store_once(self):
         ids = [f"{i:04d}" for i in range(455)]
-        start = date(2026, 12, 1)
-        days = [fs.rotation(ids, 7, start + timedelta(days=d)) for d in range(7)]
-        flat = [s for day in days for s in day]
-        self.assertEqual(sorted(flat), ids)
-        self.assertTrue(all(64 <= len(day) <= 66 for day in days))
+        with tempfile.TemporaryDirectory() as d:
+            fetched = []
+            for day in range(1, 8):
+                picked = fs.oldest(ids, 7, d)
+                self.assertEqual(len(picked), 65)
+                self.save(d, picked, day)
+                fetched += picked
+        self.assertEqual(sorted(fetched), ids)
+
+    def test_never_fetched_then_oldest_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.save(d, ["a"], 12)
+            self.save(d, ["b"], 28)
+            self.save(d, ["c"], 11)
+            self.assertEqual(fs.oldest(["a", "b", "c", "d"], 2, d), ["d", "c"])
+
+    def test_no_rotation(self):
+        self.assertEqual(fs.oldest(["a"], 0, "unused"), [])
 
 
 class MainTest(unittest.TestCase):
@@ -97,6 +114,15 @@ class MainTest(unittest.TestCase):
                 self.run_main(d, StoreClient(products, broken={"0102"}), "--stores", "all")
             with open(os.path.join(d, "0102.json")) as f:
                 self.assertEqual(json.load(f), before)
+
+    def test_rotate_adds_the_oldest_of_the_other_stores(self):
+        products = make_products(300)
+        with tempfile.TemporaryDirectory() as d:
+            for s, day in (("2501", 10), ("0102", 20), ("9999", 15)):
+                fs.write_json(os.path.join(d, f"{s}.json"), {
+                    "id": s, "fetchedAt": f"2026-12-{day}T03:00:00+00:00", "products": []})
+            index = self.run_main(d, StoreClient(products), "--stores", "2501", "--rotate", "2")
+        self.assertEqual({s: e["count"] for s, e in index.items()}, {"2501": 150, "9999": 60, "0102": 0})
 
     def test_unknown_store_is_rejected(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit):

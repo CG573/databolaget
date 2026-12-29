@@ -7,17 +7,19 @@ how many products, when its list was last fetched) for the page's picker.
 
 Stores not fetched in this run keep their previous file. Fetching all 455
 stores takes about 5.5 hours, so instead of one weekly run the nightly run
-fetches a few chosen stores plus a rotating seventh of the rest (--rotate 7):
-every store is refreshed once a week, without any run getting near
-GitHub's 6 hour limit.
+fetches a few chosen stores plus the seventh of the rest with the oldest lists
+(--rotate 7): every store is refreshed about once a week, without any run
+getting near GitHub's 6 hour limit, and stores missed by a failed run are
+first in line the next night.
 """
 
 import argparse
 import json
+import math
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fetch_products import WORKERS, ApiError, Client, fetch_all
 
@@ -46,13 +48,22 @@ def fetch_store(client, store_id, pool, log=print):
     return numbers, total
 
 
-def rotation(all_ids, parts, day):
-    """The share of stores to fetch on `day`: every `parts`-th store, offset by
-    the day, so `parts` consecutive days cover every store once."""
+def fetched_at(path):
+    """When a store or stock file was fetched, as its ISO timestamp, or "" if
+    there is no file. Sorts oldest first, with never fetched before that."""
+    if not os.path.exists(path):
+        return ""
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)["fetchedAt"]
+
+
+def oldest(ids, parts, out_dir):
+    """The 1/`parts` of the stores whose lists are oldest, so `parts`
+    successful runs cover every store once."""
     if parts < 1:
         return []
-    offset = day.toordinal() % parts
-    return [s for i, s in enumerate(sorted(all_ids)) if i % parts == offset]
+    by_age = sorted(ids, key=lambda s: (fetched_at(os.path.join(out_dir, f"{s}.json")), s))
+    return by_age[:math.ceil(len(by_age) / parts)]
 
 
 def write_json(path, obj):
@@ -91,7 +102,7 @@ def main(argv=None):
     ap.add_argument("--stores", default="",
                     help='comma-separated store ids to fetch, or "all"')
     ap.add_argument("--rotate", type=int, default=0, metavar="N",
-                    help="also fetch today's 1/N of all stores, so N days cover them all")
+                    help="also fetch the 1/N of the other stores with the oldest lists")
     ap.add_argument("--featured", default="",
                     help="comma-separated store ids to list first on the page")
     ap.add_argument("--out-dir", default="data/stores")
@@ -118,7 +129,7 @@ def main(argv=None):
         if unknown:
             sys.exit(f"Unknown store ids: {', '.join(unknown)}")
     if args.rotate:
-        wanted += [s for s in rotation(known, args.rotate, date.today()) if s not in wanted]
+        wanted += oldest(known - set(wanted), args.rotate, args.out_dir)
     if not wanted:
         sys.exit("No stores to fetch; give --stores and/or --rotate")
     featured = {s.strip() for s in args.featured.split(",") if s.strip()}
