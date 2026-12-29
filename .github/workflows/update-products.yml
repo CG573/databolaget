@@ -111,9 +111,11 @@ jobs:
             exit 0
           fi
           cp -r history/stores stock-input
-          ( python -u scripts/fetch_stock.py --products live-products.json \
+          ( status=0
+            python -u scripts/fetch_stock.py --products live-products.json \
               --stores-dir stock-input --full "$NIGHTLY_STORES" --top 100 --out-dir stock \
-            ; echo $? > stock.status ) > stock.log 2>&1 &
+              || status=$?
+            echo "$status" > stock.status ) > stock.log 2>&1 &
           echo "started=true" >> "$GITHUB_OUTPUT"
 
       # If this fails the job fails, nothing is deployed and the live site
